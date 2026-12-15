@@ -2,54 +2,179 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161A">
   <title>GdeSvet — отключения в Бишкеке</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Oswald:wght@500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>GdeSvet</h1>
-    <p class="subtitle">Отключения света, воды, отопления и газа в Бишкеке по микрорайонам</p>
-  </header>
+  <div class="app">
 
-  <form id="filters">
-    <label>Тип
-      <select id="f-utility">
-        <option value="">Все</option>
-        <option value="electricity">⚡ Свет</option>
-        <option value="water">💧 Вода</option>
-        <option value="heating">🔥 Отопление</option>
-        <option value="gas">🟡 Газ</option>
-      </select>
-    </label>
-    <label>Микрорайон
-      <select id="f-area"><option value="">Все</option></select>
-    </label>
-    <label>Дата <input type="date" id="f-date"></label>
-    <label class="check"><input type="checkbox" id="f-active"> Только сейчас</label>
-    <button type="reset">Сбросить</button>
-  </form>
+    <!-- Левая панель (на телефоне раскладывается в шапку и нижнюю кнопку) -->
+    <aside class="side">
+      <div class="brand">
+        <span class="brand-mark" data-icon="electricity"></span>
+        <div>
+          <div class="brand-name">gde<span>svet</span></div>
+          <div class="brand-sub">Карта отключений · Бишкек</div>
+        </div>
+        <button type="button" class="btn-notify-top" data-open="scr-notify">
+          <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/></svg>
+          Уведомления
+        </button>
+      </div>
 
-  <div id="stats"></div>
-  <div id="error" hidden></div>
+      <label class="search">
+        <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500 21 21"/></svg>
+        <input id="search" type="search" placeholder="Улица, дом или микрорайон" autocomplete="off">
+      </label>
 
-  <div id="map"></div>
+      <div class="side-label">Ресурс</div>
+      <ul class="resources" id="resources">
+        <li><button type="button" class="u-electricity" data-utility="electricity"><span class="ico" data-icon="electricity"></span><span class="name">Электричество</span><span class="short">Свет</span><span class="num" data-count="electricity">0</span></button></li>
+        <li><button type="button" class="u-water" data-utility="water"><span class="ico" data-icon="water"></span><span class="name">Вода</span><span class="short">Вода</span><span class="num" data-count="water">0</span></button></li>
+        <li><button type="button" class="u-heating" data-utility="heating"><span class="ico" data-icon="heating"></span><span class="name">Отопление</span><span class="short">Тепло</span><span class="num" data-count="heating">0</span></button></li>
+        <li><button type="button" class="u-gas" data-utility="gas"><span class="ico" data-icon="gas"></span><span class="name">Газ</span><span class="short">Газ</span><span class="num" data-count="gas">0</span></button></li>
+      </ul>
 
-  <section>
-    <h2>Список отключений (<span id="count">0</span>)</h2>
-    <table id="table">
-      <thead>
-        <tr><th>Тип</th><th>Микрорайон</th><th>Статус</th><th>Начало</th><th>Конец</th><th>Причина</th><th>Источник</th></tr>
-      </thead>
-      <tbody></tbody>
-    </table>
+      <div class="side-label">Период</div>
+      <div class="tabs" id="period">
+        <button type="button" data-period="today" class="on">Сегодня</button>
+        <button type="button" data-period="tomorrow">Завтра</button>
+        <button type="button" data-period="week">Неделя</button>
+      </div>
+
+      <div class="band mobile-only" aria-hidden="true"></div>
+
+      <svg class="ornament" viewBox="0 0 120 120" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-width="1.2">
+          <circle cx="60" cy="60" r="56"/>
+          <circle cx="60" cy="60" r="50" stroke-dasharray="1.5 3.5"/>
+          <circle cx="60" cy="60" r="38"/>
+          <rect x="30" y="30" width="60" height="60" transform="rotate(45 60 60)"/>
+          <rect x="38" y="38" width="44" height="44"/>
+          <path d="M60 16c8 10 8 18 0 28-8-10-8-18 0-28zM60 104c8-10 8-18 0-28-8 10-8 18 0 28zM16 60c10-8 18-8 28 0-10 8-18 8-28 0zM104 60c-10-8-18-8-28 0 10 8 18 8 28 0z"/>
+          <circle cx="60" cy="60" r="9"/>
+          <circle cx="60" cy="60" r="3" fill="currentColor"/>
+        </g>
+      </svg>
+
+      <div class="side-actions">
+        <button type="button" class="btn-report" data-open="scr-report">
+          <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+          Сообщить об отключении
+        </button>
+        <button type="button" class="btn-tg" data-open="scr-notify">
+          <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/></svg>
+          Уведомления в Telegram
+        </button>
+      </div>
+    </aside>
+
+    <!-- Список отключений; на телефоне его шапка — переключатель «карта / список» -->
+    <section class="list-panel">
+      <header class="list-head">
+        <h1>Отключения <span id="count">0</span></h1>
+        <span class="kg">өчүрүүлөр</span>
+        <button type="button" class="view-toggle" id="view-toggle" aria-label="Переключить карту и список">
+          <b id="view-label">Список</b>
+          <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </header>
+      <div id="error" class="error" hidden></div>
+      <div class="list-scroll">
+        <ul id="list" class="list"></ul>
+        <div class="list-end"><span>Это все отключения</span></div>
+        <div class="pattern"></div>
+      </div>
+    </section>
+
+    <!-- Карта -->
+    <main class="map-wrap">
+      <div id="map"></div>
+      <div class="badge-top" id="updated">Загрузка…</div>
+      <div class="legend">
+        <div><i class="lg solid"></i>Плановое отключение</div>
+        <div><i class="lg hatch"></i>Авария</div>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Шторка с деталями отключения (телефон) -->
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="sheet" id="sheet" hidden aria-label="Подробности об отключении"></section>
+
+  <!-- Экран: сообщить об отключении -->
+  <section class="screen" id="scr-report" hidden role="dialog" aria-label="Сообщить об отключении">
+    <header class="scr-head">
+      <button type="button" class="back" data-close aria-label="Назад"><svg class="li" viewBox="0 0 24 24"><path d="M20 12H4M10 6l-6 6 6 6"/></svg></button>
+      <h2>Сообщить об отключении</h2>
+    </header>
+    <div class="band" aria-hidden="true"></div>
+    <form class="scr-body" id="report-form" autocomplete="off">
+      <div class="step">01 / Что отключили</div>
+      <div class="grid2" id="rp-types">
+        <button type="button" class="opt u-electricity" data-utility="electricity"><span class="ico" data-icon="electricity"></span>Электричество</button>
+        <button type="button" class="opt u-water" data-utility="water"><span class="ico" data-icon="water"></span>Вода</button>
+        <button type="button" class="opt u-heating" data-utility="heating"><span class="ico" data-icon="heating"></span>Отопление</button>
+        <button type="button" class="opt u-gas" data-utility="gas"><span class="ico" data-icon="gas"></span>Газ</button>
+      </div>
+
+      <div class="step">02 / Адрес</div>
+      <input class="field" id="rp-addr" type="text" placeholder="Улица и номер дома">
+      <button type="button" class="btn-pick" id="rp-pick">
+        <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11z"/><circle cx="12" cy="10" r="2.500"/></svg>
+        <span id="rp-pick-label">Указать точку на карте</span>
+      </button>
+
+      <div class="step">03 / Комментарий · необязательно</div>
+      <textarea class="field" id="rp-note" rows="4" placeholder="Например: нет света во всём подъезде с 10 утра"></textarea>
+
+      <p class="note">
+        <svg class="li dashed" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" stroke-dasharray="3 3"/><path d="m8 12.500 3 3 5-6"/></svg>
+        На карте появится пунктирная метка «от жителей». Она станет сплошной, когда поставщик объявит отключение официально.
+      </p>
+    </form>
+    <footer class="scr-foot"><button type="submit" form="report-form" class="btn-submit" id="rp-submit" disabled>Отправить</button></footer>
   </section>
 
-  <section>
-    <h2>Без привязки к карте</h2>
-    <ul id="unmapped"></ul>
+  <!-- Экран: уведомления -->
+  <section class="screen" id="scr-notify" hidden role="dialog" aria-label="Уведомления">
+    <header class="scr-head">
+      <button type="button" class="back" data-close aria-label="Назад"><svg class="li" viewBox="0 0 24 24"><path d="M20 12H4M10 6l-6 6 6 6"/></svg></button>
+      <h2>Уведомления</h2>
+    </header>
+    <div class="band" aria-hidden="true"></div>
+    <form class="scr-body" id="notify-form" autocomplete="off">
+      <p class="lead">Узнавайте об отключениях раньше, чем погаснет свет.</p>
+
+      <div class="step">01 / Ваш адрес</div>
+      <input class="field" id="nt-addr" type="text" placeholder="Например: ул. Токтогула, 125">
+
+      <div class="step">02 / О чём сообщать</div>
+      <div class="chk-list" id="nt-types">
+        <label class="chk-row u-electricity"><span class="ico" data-icon="electricity"></span><span class="nm">Электричество</span><input type="checkbox" value="electricity" checked><i class="box"></i></label>
+        <label class="chk-row u-water"><span class="ico" data-icon="water"></span><span class="nm">Вода</span><input type="checkbox" value="water" checked><i class="box"></i></label>
+        <label class="chk-row u-heating"><span class="ico" data-icon="heating"></span><span class="nm">Отопление</span><input type="checkbox" value="heating" checked><i class="box"></i></label>
+        <label class="chk-row u-gas"><span class="ico" data-icon="gas"></span><span class="nm">Газ</span><input type="checkbox" value="gas"><i class="box"></i></label>
+      </div>
+
+      <div class="step">03 / Куда присылать</div>
+      <div class="tg-card">
+        <span class="tg-ico"><svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.500l7 3 3 7zM21 3 10 13.500"/></svg></span>
+        <div><b>Telegram</b><small>Бот пришлёт сообщение в чат</small></div>
+        <button type="button" class="btn-tg-connect" id="nt-connect">Подключить</button>
+      </div>
+    </form>
+    <footer class="scr-foot"><button type="submit" form="notify-form" class="btn-submit" id="nt-submit" disabled>Подписаться</button></footer>
   </section>
+
+  <div class="toast" id="toast" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="app.js"></script>
