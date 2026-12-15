@@ -13,8 +13,9 @@ cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # вписать LLM_API_KEY и LLM_MODEL
-python -m app.seed            # демо-данные
-uvicorn app.main:app --reload # http://localhost:8000, документация /docs
+cd ..
+python -m backend.app.seed                         # демо-данные
+python -m uvicorn backend.app.main:app --reload     # http://localhost:8000, документация /docs
 ```
 
 Без `LLM_API_KEY` приложение работает на демо-данных, фоновый сбор выключен.
@@ -25,15 +26,17 @@ uvicorn app.main:app --reload # http://localhost:8000, документация 
 dev/
 ├── docker-compose.yml      # только PostgreSQL
 ├── backend/app/
-│   ├── main.py             # FastAPI: роуты, статика фронтенда, фоновый сбор
+│   ├── main.py             # API, статика фронтенда и запуск фонового сбора
 │   ├── config.py           # настройки из .env
 │   ├── db.py, models.py    # SQLAlchemy
-│   ├── schemas.py          # Pydantic: ответ LLM и ответы API
-│   ├── ai.py               # промпт и вызов LLM (OpenAI-совместимый API)
+│   ├── schemas.py          # Pydantic-схемы API
 │   ├── areas.py/.json      # справочник микрорайонов
-│   ├── sources.py          # источники и разбор их HTML
-│   ├── collector.py        # pipeline: сбор -> LLM -> БД; CLI
 │   └── seed.py             # демо-данные
+├── pipeline/
+│   ├── sources.py          # источники и разбор HTML
+│   ├── ai.py               # промпт и вызов LLM
+│   ├── schemas.py          # схемы ответа LLM и результата сбора
+│   └── collector.py        # фоновый сбор, запись в БД и CLI
 └── frontend/               # index.html, style.css, app.js (Leaflet)
 ```
 
@@ -63,14 +66,28 @@ curl -X POST localhost:8000/api/announcements -H "X-Admin-Token: change-me" \
 
 ## CLI
 
+Запускать из `main/dev`.
+
 ```bash
-python -m app.collector [collect|process|all] [--retry-errors]
+python -m pipeline.collector all
 ```
+
+Команды `collect` и `process` запускают сбор и разбор по отдельности. Флаг `--retry-errors` включает повторную обработку объявлений со статусом `error`.
+
+Для проверки одного объявления без БД запустите команду из `main/dev`.
+
+```bash
+python -m pipeline.sources --url https://www.gazprom.kg/consumers/news/543 --parse
+```
+
+На Windows для загрузки динамических страниц Газпрома используется установленный Microsoft Edge. При запуске на Linux вне Docker установите браузер командой `python -m playwright install --with-deps chromium`.
+
+В `/api/outages` флаг `date_only` означает, что источник указал дни и время неизвестно. `starts_at` задаёт начало первого дня, `ends_at` — начало дня после окончания. При старте на PostgreSQL бэкенд добавляет колонку к существующей таблице.
 
 ## Как добавить источник
 
-В `sources.py` добавить `Source(key, list_url, link_pattern)` в `SOURCES`: страница-список и регулярка для ссылок на объявления.
-Если источнику нужен особый разбор HTML — правится `extract_text`.
+В `pipeline/sources.py` добавить `Source(key, list_url, link_pattern)` в `SOURCES` и указать страницу-список и регулярное выражение для ссылок на объявления.
+Разбор текста объявления находится в `read_notice`.
 
 ## Как добавить микрорайон
 

@@ -1,10 +1,10 @@
 """Таблицы SQLAlchemy: сырые объявления и отключения."""
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db import Base
+from .db import Base
 
 
 def _utcnow() -> datetime:
@@ -39,6 +39,7 @@ class Outage(Base):
     area_raw: Mapped[str] = mapped_column(String(256))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    date_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     announcement: Mapped[Announcement] = relationship(back_populates="outages")

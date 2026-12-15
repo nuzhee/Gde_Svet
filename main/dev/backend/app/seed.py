@@ -1,11 +1,12 @@
-"""Демо-данные без LLM: python -m app.seed."""
+"""Демо-данные без LLM."""
 from datetime import datetime, timedelta
 
-from app import areas
-from app.collector import text_hash
-from app.config import TZ
-from app.db import SessionLocal, init_db
-from app.models import Announcement, Outage
+from pipeline.collector import text_hash
+
+from . import areas
+from .config import TZ
+from .db import SessionLocal, init_db
+from .models import Announcement, Outage
 
 # (тип, вид, название как в объявлении, начало ч, конец ч или None, причина)
 DEMO = [

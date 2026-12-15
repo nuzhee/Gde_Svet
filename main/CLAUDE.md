@@ -36,21 +36,25 @@ GdeSvet/
 └── dev/
     ├── docker-compose.yml       # только PostgreSQL
     ├── backend/
+    │   ├── __init__.py
     │   ├── requirements.txt
     │   ├── .env.example
     │   └── app/
     │       ├── __init__.py
-    │       ├── main.py          # FastAPI: роуты, раздача фронтенда, фоновый сбор
+    │       ├── main.py          # API, раздача фронтенда и запуск фонового сбора
     │       ├── config.py        # настройки из .env
     │       ├── db.py            # engine, сессия, Base, init_db, get_db
     │       ├── models.py        # таблицы SQLAlchemy
-    │       ├── schemas.py       # Pydantic: ответ LLM и ответы API
-    │       ├── ai.py            # промпт и вызов внешней LLM
+    │       ├── schemas.py       # Pydantic-схемы API
     │       ├── areas.py         # поиск микрорайона по названию
     │       ├── areas.json       # справочник микрорайонов
-    │       ├── sources.py       # источники и разбор их HTML
-    │       ├── collector.py     # pipeline: сбор -> LLM -> запись в БД, CLI
     │       └── seed.py          # демо-данные без LLM
+    ├── pipeline/
+    │   ├── __init__.py
+    │   ├── sources.py           # источники и разбор HTML
+    │   ├── ai.py                # промпт и вызов внешней LLM
+    │   ├── schemas.py           # схемы ответа LLM и результата сбора
+    │   └── collector.py         # фоновый сбор, запись в БД и CLI
     └── frontend/
         ├── index.html
         ├── style.css
@@ -60,8 +64,8 @@ GdeSvet/
 ## Поток данных
 
 ```
-источники -> sources.py -> announcements (status=new)
-          -> ai.py (LLM) -> проверка Pydantic -> areas.find() -> outages
+источники -> pipeline/sources.py -> announcements (status=new)
+          -> pipeline/ai.py (LLM) -> проверка Pydantic -> areas.find() -> outages
           -> /api/outages -> frontend (Leaflet)
 ```
 
@@ -144,18 +148,19 @@ OPEN_ENDED_HOURS=12
 
 Координат в БД нет — они в справочнике. Статус в БД **не хранится**.
 
-### `schemas.py`
+### `backend/app/schemas.py` и `pipeline/schemas.py`
 
 Типы: `Utility = Literal["electricity","water","heating","gas"]`, `Kind = Literal["planned","emergency"]`, `Status = Literal["planned","active","finished"]`.
 
-Ответ LLM:
+Ответ LLM описан в `pipeline/schemas.py`.
+
 - `ParsedOutage`: `utility`, `kind="planned"`, `starts_at: datetime`, `ends_at: datetime | None`, `reason: str | None`, `areas: list[str] = []`.
   - Валидатор: время без зоны → добавить `TZ`.
   - Валидатор: убрать пустые строки из `areas`, `strip()`.
   - Если `ends_at <= starts_at` → `ends_at = None`.
 - `ParsedAnnouncement`: `outages: list[ParsedOutage] = []`.
 
-API: `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at, reason, source_url), `OutageDetail(OutageOut)` + `raw_text`, `AreaOut` (name, lat, lon), `StatsOut` (active: dict[str,int], planned: dict[str,int], announcements: dict[str,int]), `AnnouncementIn` (text min 20 символов, url опционально, source="manual"), `CollectResult` (collected, processed, errors).
+Схемы API в `backend/app/schemas.py` включают `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at, reason, source_url), `OutageDetail(OutageOut)` с полем `raw_text`, `AreaOut` (name, lat, lon), `StatsOut` (active: dict[str,int], planned: dict[str,int], announcements: dict[str,int]) и `AnnouncementIn` (text min 20 символов, url опционально, source="manual"). Результат сбора `CollectResult` (collected, processed, errors) определён в `pipeline/schemas.py`.
 
 ### `areas.json` и `areas.py`
 
@@ -177,7 +182,7 @@ API: `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at,
 - Справочник грузится один раз при импорте: список `AREAS: list[AreaOut]` и индекс `normalize(name|alias) → name`.
 - `find(name) -> str | None`, `names() -> list[str]`.
 
-### `ai.py` — внешняя LLM
+### `pipeline/ai.py` — внешняя LLM
 
 - Один `httpx.post(f"{LLM_API_URL}/chat/completions", ...)` с `Authorization: Bearer {LLM_API_KEY}`, `temperature=0`, `response_format={"type": "json_object"}`. **Без SDK.**
 - Если ответ 400 и был `response_format` → повторить без него (не все провайдеры поддерживают).
@@ -207,7 +212,7 @@ API: `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at,
 
 Пользовательское сообщение: текущая дата/время по Бишкеку, список `areas.names()` через запятую, текст объявления.
 
-### `sources.py`
+### `pipeline/sources.py`
 
 - `@dataclass Source(key, list_url, link_pattern)` — страница-список и регулярка для ссылок на объявления.
 - `@dataclass RawItem(source, url, text)`.
@@ -217,7 +222,7 @@ API: `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at,
 - `extract_text(html)`: удалить `script, style, nav, header, footer, aside, form, noscript`; для каждого `<p>`/`<li>` найти ближайшего родителя `article|div|section|main` и суммировать длину текста; вернуть `get_text("\n", strip=True)` родителя с наибольшей суммой.
 - `fetch_source(client, source, known_urls)`: максимум 5 первых ссылок, уже известные URL пропускать.
 
-### `collector.py`
+### `pipeline/collector.py`
 
 - `text_hash(text)`.
 - `add_announcement(db, source, url, text) -> Announcement | None` — None, если хэш уже есть.
@@ -226,7 +231,7 @@ API: `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at,
 - `process_one(db, ann) -> bool`: `AIError` → `status="error"`, сохранить текст ошибки; успех → `status="processed"`, `error=None`.
 - `process_pending(db, retry_errors=False) -> (ok, errors)`: батч до 20 объявлений со статусом `new` (и `error`, если `retry_errors`).
 - `run_pipeline(retry_errors=False) -> CollectResult`.
-- CLI: `python -m app.collector [collect|process|all] [--retry-errors]` (по умолчанию `all`), вызывает `init_db()`.
+- Команда `python -m pipeline.collector [collect|process|all] [--retry-errors]` запускается из `main/dev` и вызывает `init_db()`. По умолчанию запускается `all`.
 
 ### `main.py`
 
@@ -258,7 +263,7 @@ API: `OutageOut` (id, utility, kind, status, area, area_raw, starts_at, ends_at,
 
 ### `seed.py`
 
-`python -m app.seed` — ~11 демо-отключений относительно текущего часа без LLM: активные и будущие, все 4 типа, пара аварийных, одно без `ends_at`, одно с микрорайоном вне справочника. Источник `demo`; повторный запуск удаляет старые демо-данные.
+`python -m backend.app.seed` из `main/dev` добавляет 11 демо-отключений всех четырёх типов относительно текущего часа без LLM. Среди них есть активные и будущие, плановые и аварийные, запись без `ends_at` и запись с микрорайоном вне справочника. Повторный запуск заменяет старые записи источника `demo`.
 
 ### `docker-compose.yml`
 
@@ -300,8 +305,9 @@ cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # вписать LLM_API_KEY и LLM_MODEL
-python -m app.seed            # демо-данные
-uvicorn app.main:app --reload # http://localhost:8000, документация /docs
+cd ..
+python -m backend.app.seed                         # демо-данные
+python -m uvicorn backend.app.main:app --reload     # http://localhost:8000, документация /docs
 ```
 
 ## Порядок работы
@@ -310,14 +316,14 @@ uvicorn app.main:app --reload # http://localhost:8000, документация 
 2. `schemas`, `areas` + `areas.json`, `seed`.
 3. API: `/api/areas`, `/api/outages`, `/api/outages/{id}`, `/api/stats`.
 4. Фронтенд на демо-данных.
-5. `ai.py`, `collector.py`, `POST /api/announcements`, `POST /api/collect`, фоновый цикл.
-6. `sources.py` (Kaktus).
+5. `pipeline/ai.py`, `pipeline/collector.py`, `POST /api/announcements`, `POST /api/collect`, фоновый цикл.
+6. `pipeline/sources.py` (Kaktus).
 7. README: быстрый старт, структура, API, как добавить источник и микрорайон.
 
 ## Как проверять
 
 - После каждого шага приложение запускается без ошибок.
-- `python -m app.seed` → на карте маркеры, в таблице записи, фильтры работают, консоль браузера без ошибок.
+- `python -m backend.app.seed` из `main/dev` → на карте маркеры, в таблице записи, фильтры работают, консоль браузера без ошибок.
 - Для проверки pipeline без настоящего ключа — поднять временный фейковый OpenAI-совместимый сервер (вне репозитория), который возвращает фиксированный JSON; проверить: время без зоны, `ends_at < starts_at`, пустые `areas`, названия вида «8-й микрорайон» и «мкр. Тунгуч».
 - Повторный `POST /api/announcements` с тем же текстом → 409; без токена → 403.
 

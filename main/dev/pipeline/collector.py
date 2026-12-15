@@ -1,23 +1,34 @@
 """Pipeline: сбор объявлений -> LLM -> запись отключений в БД."""
 import argparse
+import asyncio
 import hashlib
+import json
 import logging
+import re
+from datetime import datetime
+
+import httpx
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import areas
-from app.ai import AIError, parse_announcement
-from app.config import LLM_API_KEY, LLM_MODEL
-from app.db import SessionLocal, init_db
-from app.models import Announcement, Outage
-from app.schemas import CollectResult, ParsedAnnouncement
-from app.sources import SOURCES, fetch_source, make_client
+from backend.app import areas
+from backend.app.config import COLLECT_INTERVAL_MIN, LLM_API_KEY, LLM_MODEL
+from backend.app.db import SessionLocal, init_db
+from backend.app.models import Announcement, Outage
+
+from .ai import AIError, parse_announcement
+from .nesk import INDEX, parse_nesk_schedule, schedule_links
+from .schemas import CollectResult, ParsedAnnouncement
+from .sources import SOURCES, fetch_source, make_client
 
 log = logging.getLogger(__name__)
 
 BATCH_SIZE = 20
+
+# Ручной и фоновый сбор используют общую блокировку.
+pipeline_lock = asyncio.Lock()
 
 
 def text_hash(text: str) -> str:
@@ -39,10 +50,60 @@ def add_announcement(db: Session, source: str, url: str | None, text: str) -> An
     return ann
 
 
+def save_schedule(db: Session, url: str, events: list[dict]) -> bool:
+    text = json.dumps(events, ensure_ascii=False, indent=2)
+    digest = text_hash(text)
+    ann = db.scalar(select(Announcement).where(
+        Announcement.source == "nesk", Announcement.url == url
+    ).with_for_update())
+    if ann and ann.text_hash == digest:
+        return False
+    if ann is None:
+        ann = Announcement(source="nesk", url=url)
+        db.add(ann)
+    ann.raw_text = text
+    ann.text_hash = digest
+    ann.status = "processed"
+    ann.outages = [
+        Outage(
+            utility="electricity",
+            kind="planned",
+            area=areas.find(re.split(r"[(,;]", row["location"], maxsplit=1)[0]),
+            area_raw=row["location"][:256],
+            starts_at=datetime.fromisoformat(row["starts_at"]),
+            ends_at=datetime.fromisoformat(row["ends_at"]),
+            reason=row["reason"][:512],
+        )
+        for row in events
+    ]
+    db.commit()
+    return True
+
+
+def collect_nesk(db: Session, client: httpx.Client) -> int:
+    links = schedule_links(client.get(INDEX).raise_for_status().text)
+    if not links:
+        log.warning("НЭСК: не найдены ссылки на графики")
+    count = 0
+    for url in links:
+        try:
+            html = client.get(url).raise_for_status().text
+            if save_schedule(db, url, parse_nesk_schedule(html)):
+                count += 1
+        except (ValueError, httpx.HTTPError, IntegrityError) as error:
+            db.rollback()
+            log.warning("НЭСК: пропущен график %s: %s", url, error)
+    return count
+
+
 def collect(db: Session) -> int:
     known = set(db.scalars(select(Announcement.url).where(Announcement.url.is_not(None))))
     added = 0
     with make_client() as client:
+        try:
+            added += collect_nesk(db, client)
+        except (ValueError, httpx.HTTPError) as error:
+            log.warning("НЭСК: ошибка загрузки списка: %s", error)
         for source in SOURCES:
             try:
                 items = fetch_source(client, source, known)
@@ -68,6 +129,7 @@ def save_outages(db: Session, ann: Announcement, parsed: ParsedAnnouncement) -> 
                     area_raw=name[:256],
                     starts_at=o.starts_at,
                     ends_at=o.ends_at,
+                    date_only=o.date_only,
                     reason=o.reason[:512] if o.reason else None,
                 )
             )
@@ -119,6 +181,17 @@ def run_pipeline(retry_errors: bool = False) -> CollectResult:
             collected = 0
         ok, errors = process_pending(db, retry_errors)
     return CollectResult(collected=collected, processed=ok, errors=errors)
+
+
+async def background_loop() -> None:
+    while True:
+        try:
+            async with pipeline_lock:
+                result = await asyncio.to_thread(run_pipeline)
+            log.info("Фоновый сбор: %s", result.model_dump())
+        except Exception:
+            log.exception("Фоновый сбор упал")
+        await asyncio.sleep(COLLECT_INTERVAL_MIN * 60)
 
 
 if __name__ == "__main__":

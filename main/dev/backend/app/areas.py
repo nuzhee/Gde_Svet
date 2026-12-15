@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from app.schemas import AreaOut
+from .schemas import AreaOut
 
 _STOP_PREFIXES = ("микрорайон", "жилмассив")
 _STOP_WORDS = {"мкр", "мкрн", "массив", "жилой", "село", "с"}
