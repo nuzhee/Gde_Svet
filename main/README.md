@@ -74,10 +74,20 @@ python -m pipeline.collector all
 
 Команды `collect` и `process` запускают сбор и разбор по отдельности. Флаг `--retry-errors` включает повторную обработку объявлений со статусом `error`.
 
+Для проверки одного объявления без БД запустите команду из `main/dev`.
+
+```bash
+python -m pipeline.sources --url https://www.gazprom.kg/consumers/news/543 --parse
+```
+
+На Windows для загрузки динамических страниц Газпрома используется установленный Microsoft Edge. При запуске на Linux вне Docker установите браузер командой `python -m playwright install --with-deps chromium`.
+
+В `/api/outages` флаг `date_only` означает, что источник указал дни и время неизвестно. `starts_at` задаёт начало первого дня, `ends_at` — начало дня после окончания. При старте на PostgreSQL бэкенд добавляет колонку к существующей таблице.
+
 ## Как добавить источник
 
 В `pipeline/sources.py` добавить `Source(key, list_url, link_pattern)` в `SOURCES` и указать страницу-список и регулярное выражение для ссылок на объявления.
-Если источнику нужен особый разбор HTML — правится `extract_text`.
+Разбор текста объявления находится в `read_notice`.
 
 ## Как добавить микрорайон
 

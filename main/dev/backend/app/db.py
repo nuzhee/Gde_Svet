@@ -1,7 +1,7 @@
 """Подключение к PostgreSQL: engine, сессия, Base."""
 from collections.abc import Iterator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from .config import DATABASE_URL
@@ -15,10 +15,14 @@ class Base(DeclarativeBase):
 
 
 def init_db() -> None:
-    # Миграций нет — таблицы создаются при старте
     from . import models  # noqa: F401  регистрирует таблицы в Base
 
     Base.metadata.create_all(engine)
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(text(
+                "ALTER TABLE outages ADD COLUMN IF NOT EXISTS date_only BOOLEAN NOT NULL DEFAULT FALSE"
+            ))
 
 
 def get_db() -> Iterator[Session]:

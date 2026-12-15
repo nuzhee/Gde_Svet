@@ -62,6 +62,8 @@ def effective_end(o: Outage) -> datetime:
 
 
 def status_of(o: Outage, now: datetime) -> Status:
+    if o.date_only:
+        return "planned" if now < effective_end(o) else "finished"
     if now < o.starts_at:
         return "planned"
     return "active" if now < effective_end(o) else "finished"
@@ -77,6 +79,7 @@ def to_out(o: Outage, now: datetime) -> OutageOut:
         area_raw=o.area_raw,
         starts_at=o.starts_at.astimezone(TZ),
         ends_at=o.ends_at.astimezone(TZ) if o.ends_at else None,
+        date_only=o.date_only,
         reason=o.reason,
         source_url=o.announcement.url,
     )

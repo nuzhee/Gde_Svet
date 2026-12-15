@@ -7,6 +7,9 @@ const REFRESH_MS = 5 * 60 * 1000;
 const dateFmt = new Intl.DateTimeFormat("ru-RU", {
   timeZone: "Asia/Bishkek", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
 });
+const dayFmt = new Intl.DateTimeFormat("ru-RU", {
+  timeZone: "Asia/Bishkek", day: "2-digit", month: "2-digit",
+});
 
 const map = L.map("map").setView([42.8746, 74.6122], 12);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -25,6 +28,13 @@ function escapeHtml(value) {
 
 function formatTime(iso) {
   return iso ? dateFmt.format(new Date(iso)) : "—";
+}
+
+function formatOutageTime(outage, end = false) {
+  const iso = end ? outage.ends_at : outage.starts_at;
+  if (!outage.date_only || !iso) return formatTime(iso);
+  const timestamp = Date.parse(iso) - (end ? 1 : 0);
+  return dayFmt.format(timestamp);
 }
 
 function sourceLink(o) {
@@ -69,7 +79,7 @@ function popupHtml(name, items) {
       ${ICONS[o.utility]} <b>${escapeHtml(UTILITY_NAMES[o.utility])}</b>
       ${o.kind === "emergency" ? '<span class="emergency">авария</span>' : ""}
       — ${escapeHtml(STATUS_NAMES[o.status])}<br>
-      ${escapeHtml(formatTime(o.starts_at))} — ${escapeHtml(formatTime(o.ends_at))}<br>
+      ${escapeHtml(formatOutageTime(o))} — ${escapeHtml(formatOutageTime(o, true))}${o.date_only ? " · время не указано" : ""}<br>
       ${o.reason ? escapeHtml(o.reason) + "<br>" : ""}
       ${sourceLink(o)}
     </div>`).join("");
@@ -104,8 +114,8 @@ function renderTable(outages) {
       <td>${ICONS[o.utility]} ${escapeHtml(UTILITY_NAMES[o.utility])}${o.kind === "emergency" ? ' <span class="emergency">авария</span>' : ""}</td>
       <td>${escapeHtml(o.area ?? o.area_raw)}</td>
       <td class="status-${escapeHtml(o.status)}">${escapeHtml(STATUS_NAMES[o.status])}</td>
-      <td>${escapeHtml(formatTime(o.starts_at))}</td>
-      <td>${escapeHtml(formatTime(o.ends_at))}</td>
+      <td>${escapeHtml(formatOutageTime(o))}</td>
+      <td>${escapeHtml(formatOutageTime(o, true))}${o.date_only ? " · время не указано" : ""}</td>
       <td>${escapeHtml(o.reason ?? "")}</td>
       <td>${sourceLink(o)}</td>
     </tr>`).join("");
@@ -115,7 +125,7 @@ function renderUnmapped(outages) {
   const items = outages.filter((o) => !o.area);
   document.getElementById("unmapped").innerHTML = items.length
     ? items.map((o) => `<li>${ICONS[o.utility]} ${escapeHtml(o.area_raw)} — ${escapeHtml(UTILITY_NAMES[o.utility])}, ` +
-        `${escapeHtml(STATUS_NAMES[o.status])}, ${escapeHtml(formatTime(o.starts_at))}</li>`).join("")
+        `${escapeHtml(STATUS_NAMES[o.status])}, ${escapeHtml(formatOutageTime(o))}</li>`).join("")
     : "<li>Нет</li>";
 }
 
