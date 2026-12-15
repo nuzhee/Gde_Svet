@@ -1,0 +1,24 @@
+body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 1200px; padding: 12px 16px; color: #222; }
+h1 { margin: 0; }
+.subtitle { margin: 4px 0 12px; color: #666; }
+
+#filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
+#filters label { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+#filters label.check { flex-direction: row; align-items: center; gap: 6px; }
+
+#stats { margin: 8px 0; font-size: 14px; color: #444; }
+#error { background: #fdecea; border: 1px solid #f5c2c0; color: #a12622; padding: 8px 12px; margin: 8px 0; }
+
+#map { height: 60vh; border: 1px solid #ccc; }
+
+.marker { background: #fff; border: 2px solid #888; border-radius: 14px; padding: 2px 6px;
+  white-space: nowrap; font-size: 16px; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+.marker.active { border-color: #d32f2f; }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; }
+th { background: #f3f3f3; }
+.status-active { color: #d32f2f; font-weight: bold; }
+.popup-item { margin: 0 0 8px; }
+.popup-item:last-child { margin-bottom: 0; }
+.emergency { color: #d32f2f; font-weight: bold; }

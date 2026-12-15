@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GdeSvet — отключения в Бишкеке</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>GdeSvet</h1>
+    <p class="subtitle">Отключения света, воды, отопления и газа в Бишкеке по микрорайонам</p>
+  </header>
+
+  <form id="filters">
+    <label>Тип
+      <select id="f-utility">
+        <option value="">Все</option>
+        <option value="electricity">⚡ Свет</option>
+        <option value="water">💧 Вода</option>
+        <option value="heating">🔥 Отопление</option>
+        <option value="gas">🟡 Газ</option>
+      </select>
+    </label>
+    <label>Микрорайон
+      <select id="f-area"><option value="">Все</option></select>
+    </label>
+    <label>Дата <input type="date" id="f-date"></label>
+    <label class="check"><input type="checkbox" id="f-active"> Только сейчас</label>
+    <button type="reset">Сбросить</button>
+  </form>
+
+  <div id="stats"></div>
+  <div id="error" hidden></div>
+
+  <div id="map"></div>
+
+  <section>
+    <h2>Список отключений (<span id="count">0</span>)</h2>
+    <table id="table">
+      <thead>
+        <tr><th>Тип</th><th>Микрорайон</th><th>Статус</th><th>Начало</th><th>Конец</th><th>Причина</th><th>Источник</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Без привязки к карте</h2>
+    <ul id="unmapped"></ul>
+  </section>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
