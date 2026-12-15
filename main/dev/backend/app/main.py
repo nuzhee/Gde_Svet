@@ -11,16 +11,17 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, joinedload
 
-from app import areas
-from app.collector import add_announcement, process_one, run_pipeline
-from app.config import ADMIN_TOKEN, COLLECT_INTERVAL_MIN, FRONTEND_DIR, LLM_API_KEY, LLM_MODEL, OPEN_ENDED_HOURS, TZ
-from app.db import SessionLocal, get_db, init_db
-from app.models import Announcement, Outage
-from app.schemas import (
+from pipeline.collector import add_announcement, background_loop, pipeline_lock, process_one, run_pipeline
+from pipeline.schemas import CollectResult
+
+from . import areas
+from .config import ADMIN_TOKEN, COLLECT_INTERVAL_MIN, FRONTEND_DIR, LLM_API_KEY, LLM_MODEL, OPEN_ENDED_HOURS, TZ
+from .db import SessionLocal, get_db, init_db
+from .models import Announcement, Outage
+from .schemas import (
     AnnouncementIn,
     AnnouncementOut,
     AreaOut,
-    CollectResult,
     OutageDetail,
     OutageOut,
     StatsOut,
@@ -31,21 +32,7 @@ from app.schemas import (
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("gdesvet")
 
-# ручной и фоновый запуск pipeline не должны идти одновременно
-pipeline_lock = asyncio.Lock()
-
 UTILITIES = ("electricity", "water", "heating", "gas")
-
-
-async def background_loop() -> None:
-    while True:
-        try:
-            async with pipeline_lock:
-                result = await asyncio.to_thread(run_pipeline)
-            log.info("Фоновый сбор: %s", result.model_dump())
-        except Exception:
-            log.exception("Фоновый сбор упал")
-        await asyncio.sleep(COLLECT_INTERVAL_MIN * 60)
 
 
 @asynccontextmanager

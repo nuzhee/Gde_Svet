@@ -1,5 +1,6 @@
 """Pipeline: сбор объявлений -> LLM -> запись отключений в БД."""
 import argparse
+import asyncio
 import hashlib
 import logging
 
@@ -7,17 +8,21 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import areas
-from app.ai import AIError, parse_announcement
-from app.config import LLM_API_KEY, LLM_MODEL
-from app.db import SessionLocal, init_db
-from app.models import Announcement, Outage
-from app.schemas import CollectResult, ParsedAnnouncement
-from app.sources import SOURCES, fetch_source, make_client
+from backend.app import areas
+from backend.app.config import COLLECT_INTERVAL_MIN, LLM_API_KEY, LLM_MODEL
+from backend.app.db import SessionLocal, init_db
+from backend.app.models import Announcement, Outage
+
+from .ai import AIError, parse_announcement
+from .schemas import CollectResult, ParsedAnnouncement
+from .sources import SOURCES, fetch_source, make_client
 
 log = logging.getLogger(__name__)
 
 BATCH_SIZE = 20
+
+# Ручной и фоновый сбор используют общую блокировку.
+pipeline_lock = asyncio.Lock()
 
 
 def text_hash(text: str) -> str:
@@ -119,6 +124,17 @@ def run_pipeline(retry_errors: bool = False) -> CollectResult:
             collected = 0
         ok, errors = process_pending(db, retry_errors)
     return CollectResult(collected=collected, processed=ok, errors=errors)
+
+
+async def background_loop() -> None:
+    while True:
+        try:
+            async with pipeline_lock:
+                result = await asyncio.to_thread(run_pipeline)
+            log.info("Фоновый сбор: %s", result.model_dump())
+        except Exception:
+            log.exception("Фоновый сбор упал")
+        await asyncio.sleep(COLLECT_INTERVAL_MIN * 60)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from app.config import DATABASE_URL
+from .config import DATABASE_URL
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
@@ -16,7 +16,7 @@ class Base(DeclarativeBase):
 
 def init_db() -> None:
     # Миграций нет — таблицы создаются при старте
-    import app.models  # noqa: F401  регистрирует таблицы в Base
+    from . import models  # noqa: F401  регистрирует таблицы в Base
 
     Base.metadata.create_all(engine)
 

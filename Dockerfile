@@ -8,7 +8,7 @@ COPY main/dev/backend/requirements.txt main/dev/backend/requirements.txt
 RUN pip install --no-cache-dir -r main/dev/backend/requirements.txt
 
 COPY main/dev/ main/dev/
-WORKDIR /app/main/dev/backend
+WORKDIR /app/main/dev
 
 # Railway передаёт порт в переменной PORT
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", "python -m uvicorn backend.app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

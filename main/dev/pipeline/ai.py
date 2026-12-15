@@ -7,9 +7,10 @@ from datetime import datetime
 import httpx
 from pydantic import ValidationError
 
-from app import areas
-from app.config import LLM_API_KEY, LLM_API_URL, LLM_MODEL, LLM_TIMEOUT_SEC, TZ
-from app.schemas import ParsedAnnouncement
+from backend.app import areas
+from backend.app.config import LLM_API_KEY, LLM_API_URL, LLM_MODEL, LLM_TIMEOUT_SEC, TZ
+
+from .schemas import ParsedAnnouncement
 
 log = logging.getLogger(__name__)
 
