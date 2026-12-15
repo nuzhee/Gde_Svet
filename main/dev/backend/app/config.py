@@ -21,6 +21,9 @@ def _load_env(path: Path) -> None:
 _load_env(BACKEND_DIR / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://gdesvet:gdesvet@localhost:5432/gdesvet")
+# Хостинги выдают postgresql://, а у нас драйвер psycopg 3
+if DATABASE_URL.startswith(("postgres://", "postgresql://")):
+    DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.split("://", 1)[1]
 LLM_API_URL = os.getenv("LLM_API_URL", "https://api.openai.com/v1").rstrip("/")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "")
