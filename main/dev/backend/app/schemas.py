@@ -18,6 +18,7 @@ class OutageOut(BaseModel):
     area_raw: str
     starts_at: datetime
     ends_at: datetime | None
+    date_only: bool = False
     reason: str | None
     source_url: str | None
 

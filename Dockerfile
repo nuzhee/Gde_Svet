@@ -6,6 +6,7 @@ WORKDIR /app
 # Сначала зависимости — чтобы они кэшировались между сборками
 COPY main/dev/backend/requirements.txt main/dev/backend/requirements.txt
 RUN pip install --no-cache-dir -r main/dev/backend/requirements.txt
+RUN python -m playwright install --with-deps chromium
 
 COPY main/dev/ main/dev/
 WORKDIR /app/main/dev
