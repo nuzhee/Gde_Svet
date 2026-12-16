@@ -40,9 +40,9 @@ class StatsOut(BaseModel):
 
 
 class AnnouncementIn(BaseModel):
-    text: str = Field(min_length=20)
-    url: str | None = None
-    source: str = "manual"
+    text: str = Field(min_length=20, max_length=50_000)
+    url: str | None = Field(default=None, max_length=1024)
+    source: str = Field(default="manual", min_length=1, max_length=64)
 
 
 class AnnouncementOut(BaseModel):

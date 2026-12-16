@@ -54,11 +54,13 @@ def find_links(html: str, base_url: str, pattern: str) -> list[str]:
     for a in soup.find_all("a", href=True):
         url = urldefrag(urljoin(base_url, a["href"]))[0]
         parts = urlsplit(url)
-        host = (parts.hostname or "").removeprefix("www.")
-        if parts.scheme != "https" or host != urlsplit(base_url).hostname.removeprefix("www."):
+        host = (parts.hostname or "").lower().removeprefix("www.")
+        base_host = (urlsplit(base_url).hostname or "").lower().removeprefix("www.")
+        if parts.scheme != "https" or host != base_host:
             continue
         if re.fullmatch(pattern, parts.path) and NOTICE.search(a.get_text(" ", strip=True)):
-            url = f"https://{host}{parts.path.rstrip('/')}"
+            # Сохраняем исходный host (в том числе www), чтобы не ломать канонические URL.
+            url = f"https://{parts.netloc}{parts.path.rstrip('/')}"
             seen.setdefault(url)
     return list(seen)
 
@@ -151,8 +153,9 @@ def _load_notice(client: httpx.Client, source: Source, url: str) -> RawItem | No
 def fetch_notice(client: httpx.Client, url: str) -> RawItem:
     parts = urlsplit(url)
     for source in SOURCES:
-        expected_host = urlsplit(source.list_url).hostname
-        if parts.scheme != "https" or parts.netloc not in {expected_host, expected_host.removeprefix("www.")}:
+        expected_host = (urlsplit(source.list_url).hostname or "").lower().removeprefix("www.")
+        actual_host = (parts.hostname or "").lower().removeprefix("www.")
+        if parts.scheme != "https" or actual_host != expected_host:
             continue
         if re.fullmatch(source.link_pattern, parts.path):
             notice = _load_notice(client, source, url)

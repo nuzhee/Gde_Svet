@@ -2,7 +2,7 @@
 import re
 from datetime import date, datetime, time, timedelta
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.app.config import TZ
 from backend.app.schemas import Kind, Utility
@@ -16,7 +16,7 @@ class ParsedOutage(BaseModel):
     starts_at: datetime
     ends_at: datetime | None = None
     reason: str | None = None
-    areas: list[str] = []
+    areas: list[str] = Field(default_factory=list)
     date_only: bool = False
 
     @model_validator(mode="before")

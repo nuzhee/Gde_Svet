@@ -52,18 +52,27 @@ def add_announcement(db: Session, source: str, url: str | None, text: str) -> An
 
 def save_schedule(db: Session, url: str, events: list[dict]) -> bool:
     text = json.dumps(events, ensure_ascii=False, indent=2)
-    digest = text_hash(text)
+    # Хэш привязан к URL: разные графики НЭСК могут иметь одинаковый текст.
+    digest = text_hash(f"nesk:{url}\n{text}")
     ann = db.scalar(select(Announcement).where(
         Announcement.source == "nesk", Announcement.url == url
     ).with_for_update())
     if ann and ann.text_hash == digest:
         return False
     if ann is None:
-        ann = Announcement(source="nesk", url=url)
+        ann = Announcement(
+            source="nesk",
+            url=url,
+            raw_text=text,
+            text_hash=digest,
+            status="processed",
+        )
         db.add(ann)
-    ann.raw_text = text
-    ann.text_hash = digest
-    ann.status = "processed"
+    else:
+        ann.raw_text = text
+        ann.text_hash = digest
+        ann.status = "processed"
+        ann.error = None
     ann.outages = [
         Outage(
             utility="electricity",
@@ -102,8 +111,9 @@ def collect(db: Session) -> int:
     with make_client() as client:
         try:
             added += collect_nesk(db, client)
-        except (ValueError, httpx.HTTPError) as error:
-            log.warning("НЭСК: ошибка загрузки списка: %s", error)
+        except Exception as error:  # сбой одного источника не блокирует остальные
+            db.rollback()
+            log.exception("НЭСК: ошибка сбора графиков: %s", error)
         for source in SOURCES:
             try:
                 items = fetch_source(client, source, known)
