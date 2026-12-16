@@ -75,10 +75,10 @@ h1 { margin: 0; }
 .side-status small { display: block; margin-top: 6px; font-size: 11px; font-weight: 500; color: #9a9aa3; }
 
 .side-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.btn-tg { display: flex; align-items: center; justify-content: center; gap: 8px; height: 34px; background: transparent; border: 1px solid #44444b; color: #e6e3d9; font-size: 11.5px; font-weight: 600; }
-.btn-tg, .btn-notify-top { text-decoration: none; }
+.btn-tg { display: flex; align-items: center; justify-content: center; gap: 8px; height: 34px; font-size: 11.5px; font-weight: 600; }
+.btn-tg, .btn-notify-top { background: var(--gold); border: 1px solid var(--gold); color: var(--ink); text-decoration: none; }
 .btn-tg svg { width: 15px; height: 15px; }
-.btn-tg:hover { border-color: var(--gold); color: #fff; }
+.btn-tg:hover, .btn-notify-top:hover { background: #ffda4d; }
 
 /* ---------- Список ---------- */
 .list-panel { display: flex; flex-direction: column; min-height: 0; background: var(--cream); }
@@ -250,7 +250,7 @@ h1 { margin: 0; }
   .brand-mark { width: 26px; height: 30px; }
   .brand-name { font-size: 22px; }
   .brand-sub { display: none; }
-  .btn-notify-top { display: flex; align-items: center; gap: 6px; margin-left: auto; height: 34px; padding: 0 11px; background: var(--ink-2); border: 1px solid #3a3d44; color: #fff; font: 700 12px var(--f-body); }
+  .btn-notify-top { display: flex; align-items: center; gap: 6px; margin-left: auto; height: 34px; padding: 0 11px; font: 700 12px var(--f-body); }
   .btn-notify-top svg { width: 16px; height: 16px; }
   .search { order: 2; margin: 0 14px 10px; height: 40px; }
   .search input { font-size: 14px; }
