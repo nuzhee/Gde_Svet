@@ -46,10 +46,10 @@ UTILITIES = ("electricity", "water", "heating", "gas")
 async def lifespan(app: FastAPI):
     init_db()
     task = None
-    if COLLECT_INTERVAL_MIN > 0 and LLM_API_KEY and LLM_MODEL:
+    if COLLECT_INTERVAL_MIN > 0:
         task = asyncio.create_task(background_loop())
     else:
-        log.info("Фоновый сбор выключен: проверьте COLLECT_INTERVAL_MIN, LLM_API_KEY и LLM_MODEL")
+        log.info("Фоновый сбор выключён (COLLECT_INTERVAL_MIN <= 0)")
     try:
         yield
     finally:

@@ -193,15 +193,17 @@ def process_one(db: Session, ann: Announcement, geocoder: Geocoder | None = None
     try:
         parsed = parse_announcement(ann.raw_text)
     except AIError as e:
-        log.warning("Объявление %s не разобрано: %s", ann.id, e)
+        log.warning("Объявление %s (%s, %s) не разобрано: %s", ann.id, ann.source, ann.url, e)
         ann.status = "error"
         ann.error = str(e)
         db.commit()
         return False
-    save_outages(db, ann, parsed, geocoder)
+    count = save_outages(db, ann, parsed, geocoder)
+    announcement_id, source, url = ann.id, ann.source, ann.url
     ann.status = "processed"
     ann.error = None
     db.commit()
+    log.info("Объявление %s (%s, %s): сохранено отключений %d", announcement_id, source, url, count)
     return True
 
 

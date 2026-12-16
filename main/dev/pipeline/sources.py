@@ -15,7 +15,17 @@ from .gazprom import render_page
 log = logging.getLogger(__name__)
 
 MAX_LINKS = 5
-NOTICE = re.compile(r"отключ|приостанов|не будет|прекращ|ограничени.{0,15}подач|перенос|ремонт", re.I)
+GENERIC_LINK_LABELS = {"", "подробнее", "читать далее", "читать полностью", "далее", "новость"}
+NOTICE = re.compile(
+    r"отключ|приостанов|не\s+буд[еу]т|прекращ|ограничени.{0,15}подач|перенос|ремонт"
+    r"|без\s+(?:(?:горячей|холодной|питьевой)\s+)?(?:воды|отопления|тепла|газа)",
+    re.I,
+)
+MUNICIPAL_UTILITY = re.compile(
+    r"\bвод[аыуеой]\b|водоснабж|водопровод|отоплен|теплоснабж|теплоносител"
+    r"|теплов\w+\s+энерги|подач\w*\s+тепла|без\s+тепла",
+    re.I,
+)
 
 
 @dataclass
@@ -50,19 +60,29 @@ def make_client() -> httpx.Client:
 
 def find_links(html: str, base_url: str, pattern: str) -> list[str]:
     soup = BeautifulSoup(html, "html.parser")
-    seen: dict[str, None] = {}
+    candidates: dict[str, bool | None] = {}
+    base_host = (urlsplit(base_url).hostname or "").lower().removeprefix("www.")
     for a in soup.find_all("a", href=True):
         url = urldefrag(urljoin(base_url, a["href"]))[0]
         parts = urlsplit(url)
         host = (parts.hostname or "").lower().removeprefix("www.")
-        base_host = (urlsplit(base_url).hostname or "").lower().removeprefix("www.")
         if parts.scheme != "https" or host != base_host:
             continue
-        if re.fullmatch(pattern, parts.path) and NOTICE.search(a.get_text(" ", strip=True)):
-            # Сохраняем исходный host (в том числе www), чтобы не ломать канонические URL.
-            url = f"https://{parts.netloc}{parts.path.rstrip('/')}"
-            seen.setdefault(url)
-    return list(seen)
+        if not re.fullmatch(pattern, parts.path):
+            continue
+        # У карточки заголовок бывает в атрибутах ссылки или картинки.
+        labels = [a.get_text(" ", strip=True), a.get("title", ""), a.get("aria-label", "")]
+        labels.extend(img.get("alt", "") for img in a.find_all("img"))
+        labels = [" ".join(label.split()) for label in labels]
+        labels = [label for label in labels if label.strip(" .…").casefold() not in GENERIC_LINK_LABELS]
+        url = f"https://{parts.netloc}{parts.path.rstrip('/')}"
+        if any(NOTICE.search(label) for label in labels):
+            candidates[url] = True
+        elif labels and candidates.get(url) is None:
+            candidates[url] = False
+        else:
+            candidates.setdefault(url, None)
+    return [url for url, matches in candidates.items() if matches is not False]
 
 
 def extract_article(soup: BeautifulSoup) -> str:
@@ -94,12 +114,12 @@ def read_notice(html: str, source: Source, url: str) -> RawItem | None:
     if not NOTICE.search(text):
         return None
     if source.key == "bishkek":
-        if not re.search(r"вод[аыуеой]|водоснабж|отоплен|теплоснабж|теплоносител", text, re.I):
+        if not MUNICIPAL_UTILITY.search(text):
             return None
         published = re.search(r"\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}", soup.get_text(" ", strip=True))
         if published:
             text = f"Опубликовано: {published.group()}\n{text}"
-    elif not re.search(r"бишкек", headline + " " + article[:350], re.I):
+    elif not re.search(r"бишкек", text, re.I):
         return None
     return RawItem(source.key, url, text)
 
@@ -111,40 +131,61 @@ def fetch_source(client: httpx.Client, source: Source, known_urls: set[str]) -> 
         pages.extend(f"{source.list_url}?page={number}" for number in range(2, 5))
     links = []
     for index_url in pages:
+        found = []
         try:
             resp = client.get(index_url).raise_for_status()
         except httpx.HTTPError as error:
             log.warning("Не удалось получить %s: %s", index_url, error)
-            continue
-        found = find_links(resp.text, str(resp.url), source.link_pattern)
-        if not found and source.key == "gazprom":
+            if source.key != "gazprom":
+                continue
+        else:
+            found = find_links(resp.text, str(resp.url), source.link_pattern)
+        if source.key == "gazprom":
             try:
-                found = find_links(render_page(index_url), index_url, source.link_pattern)
+                rendered = find_links(render_page(index_url), index_url, source.link_pattern)
+                found = rendered + found
             except (ImportError, ValueError) as error:
                 log.warning("Не удалось открыть ленту Газпрома %s: %s", index_url, error)
         if not found:
-            log.warning("Нет ссылок на статьи в HTML %s", index_url)
+            log.info("Нет подходящих ссылок на объявления в %s", index_url)
         links.extend(found)
-    for url in dict.fromkeys(links):
+    links = list(dict.fromkeys(links))
+    known_count = sum(url in known_urls for url in links)
+    filtered = failed = 0
+    for url in links:
         if url in known_urls:
             continue
         try:
             notice = _load_notice(client, source, url)
         except (httpx.HTTPError, ImportError, ValueError) as error:
+            failed += 1
             log.warning("Не удалось загрузить %s: %s", url, error)
             continue
         if notice is None:
+            filtered += 1
+            log.debug("Статья не прошла фильтр отключений: %s", url)
             continue
         items.append(notice)
         known_urls.add(url)
         if len(items) >= MAX_LINKS:
             break
+    log.info(
+        "Лента %s: ссылок %d, уже известных %d, принято %d, отсеяно %d, ошибок загрузки %d",
+        source.list_url, len(links), known_count, len(items), filtered, failed,
+    )
     return items
 
 
 def _load_notice(client: httpx.Client, source: Source, url: str) -> RawItem | None:
-    page = client.get(url).raise_for_status()
-    notice = read_notice(page.text, source, url)
+    try:
+        page = client.get(url).raise_for_status()
+    except httpx.HTTPError as error:
+        if source.key != "gazprom":
+            raise
+        log.warning("HTTP-загрузка %s не удалась, пробуем Chromium: %s", url, error)
+        notice = None
+    else:
+        notice = read_notice(page.text, source, url)
     if notice is None and source.key == "gazprom":
         notice = read_notice(render_page(url, detail=True), source, url)
     return notice

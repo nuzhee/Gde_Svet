@@ -155,7 +155,7 @@ function renderStatus() {
 function emptyText() {
   if (state.failed && !state.outages.length) return "Нет связи с сервером";
   if (state.query.trim()) return "Ничего не найдено";
-  return `${PERIOD_PHRASE[state.period]} отключений нет`;
+  return `${PERIOD_PHRASE[state.period]} пока нет данных об отключениях`;
 }
 
 function renderCounts() {
