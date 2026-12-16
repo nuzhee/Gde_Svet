@@ -23,7 +23,7 @@ const timeFmt = fmt({ hour: "2-digit", minute: "2-digit" });
 const dayFmt = fmt({ day: "numeric", month: "long" });
 const isoDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
-const state = { outages: [], utility: "", period: "today", query: "", selected: null, view: "map" };
+const state = { outages: [], utility: "", period: "today", query: "", selected: null, view: "map", loaded: null, failed: false };
 const phone = window.matchMedia("(max-width: 700px)");
 const pick = { active: false, latlng: null, marker: null }; // выбор точки для сообщения жителя
 let areaCoords = {};
@@ -126,6 +126,35 @@ function visibleOutages() {
 
 /* ---------- Отрисовка ---------- */
 
+const PERIOD_PHRASE = { today: "На сегодня", tomorrow: "На завтра", week: "На этой неделе" };
+
+// жёлтая черта переезжает под выбранный период
+function renderTabs() {
+  document.querySelectorAll("#period button").forEach((b) => b.classList.toggle("on", b.dataset.period === state.period));
+  const active = document.querySelector("#period button.on");
+  const line = $("tab-line");
+  line.style.width = active.offsetWidth + "px";
+  line.style.transform = `translateX(${active.offsetLeft}px)`;
+}
+
+function renderStatus() {
+  const box = $("side-status");
+  const total = state.outages.length;
+  if (state.failed && !total) {
+    box.innerHTML = "Нет связи с сервером<small>Данные об отключениях не загрузились</small>";
+  } else if (!total) {
+    box.textContent = `${PERIOD_PHRASE[state.period]} отключений нет`;
+  } else {
+    box.innerHTML = `${PERIOD_PHRASE[state.period]} отключений: ${total}<small>Выберите ресурс, чтобы увидеть список</small>`;
+  }
+}
+
+function emptyText() {
+  if (state.failed && !state.outages.length) return "Нет связи с сервером";
+  if (state.query.trim()) return "Ничего не найдено";
+  return `${PERIOD_PHRASE[state.period]} отключений нет`;
+}
+
 function renderCounts() {
   const base = state.outages.filter(matchesQuery);
   for (const u of UTILITIES) {
@@ -133,7 +162,6 @@ function renderCounts() {
   }
   $("resources").classList.toggle("filtered", Boolean(state.utility));
   document.querySelectorAll("#resources button").forEach((b) => b.classList.toggle("on", b.dataset.utility === state.utility));
-  document.querySelectorAll("#period button").forEach((b) => b.classList.toggle("on", b.dataset.period === state.period));
 }
 
 function itemHtml(o) {
@@ -157,7 +185,8 @@ function renderList(outages) {
   $("count").textContent = outages.length;
   $("list").innerHTML = outages.length
     ? outages.map(itemHtml).join("")
-    : '<li class="empty">Отключений не найдено</li>';
+    : `<li class="empty">${emptyText()}</li>`;
+  document.querySelector(".list-end").hidden = !outages.length;
 }
 
 function popupHtml(name, items) {
@@ -202,7 +231,7 @@ function renderMap(outages) {
     });
     const marker = L.marker([lat, lon], { icon });
     if (!phone.matches) {
-      marker.bindPopup(popupHtml(name, items), { closeButton: false });
+      marker.bindPopup(popupHtml(name, items), { closeButton: false, autoPanPaddingTopLeft: [listWidth() + 30, 20] });
       marker.on("popupclose", () => { if (state.selected === items[0].id) { state.selected = null; markSelected(); } });
     }
     marker.on("click", () => selectOutage(items[0].id, { fly: false }));
@@ -230,8 +259,15 @@ function selectOutage(id, { fly = true } = {}) {
     toast("Для этого отключения нет микрорайона на карте");
     return;
   }
-  if (fly) map.flyTo(marker.getLatLng(), Math.max(map.getZoom(), 14), { duration: 0.6 });
-  marker.openPopup();
+  if (fly) {
+    // центр смещаем, чтобы маркер не оказался под списком; попап открываем после перелёта
+    const zoom = Math.max(map.getZoom(), 14);
+    const center = map.unproject(map.project(marker.getLatLng(), zoom).subtract([listWidth() / 2, 0]), zoom);
+    map.once("moveend", () => marker.openPopup());
+    map.flyTo(center, zoom, { duration: 0.6 });
+  } else {
+    marker.openPopup();
+  }
   const el = document.querySelector(`#list .item[data-id="${id}"]`);
   if (el && !fly) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
@@ -246,9 +282,31 @@ function fitOnce() {
   map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [50, 60], paddingBottomRight: [50, 90], maxZoom: 14 });
 }
 
+// ширина выезжающего списка на компьютере (0, когда он закрыт)
+function listWidth() {
+  return !phone.matches && state.utility ? document.querySelector(".list-panel").offsetWidth : 0;
+}
+
+function focusMarkers() {
+  if (phone.matches || !markers.size) return;
+  const pts = [...markers.values()].map((m) => m.getLatLng());
+  map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [listWidth() + 40, 60], paddingBottomRight: [40, 60], maxZoom: 14 });
+}
+
+function selectUtility(utility) {
+  state.utility = utility;
+  state.selected = null;
+  map.closePopup();
+  render();
+  if (utility) focusMarkers();
+}
+
 function render() {
+  // список на компьютере виден только при выбранном ресурсе
+  document.body.classList.toggle("has-list", Boolean(state.utility));
   const outages = visibleOutages();
   renderCounts();
+  renderStatus();
   renderList(outages);
   renderMap(outages);
   fitOnce();
@@ -405,15 +463,22 @@ function initScreens() {
 /* ---------- Загрузка ---------- */
 
 async function refresh() {
+  const period = state.period;
   try {
-    state.outages = await getJson("/api/outages" + periodQuery());
+    const outages = await getJson("/api/outages" + periodQuery());
+    if (period !== state.period) return; // пока грузили, выбрали другой период
+    Object.assign(state, { outages, loaded: period, failed: false });
     showError("");
     $("updated").textContent = "Обновлено " + timeFmt.format(new Date());
-    render();
   } catch (e) {
+    if (period !== state.period) return;
+    state.failed = true;
+    // чужие данные под новой вкладкой показывать нельзя
+    if (state.loaded !== period) state.outages = [];
     showError("Не удалось загрузить данные: " + e.message);
     $("updated").textContent = "Нет связи";
   }
+  render();
 }
 
 async function init() {
@@ -427,13 +492,14 @@ async function init() {
   $("resources").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
-    state.utility = state.utility === btn.dataset.utility ? "" : btn.dataset.utility;
-    render();
+    selectUtility(state.utility === btn.dataset.utility ? "" : btn.dataset.utility);
   });
+  $("list-close").addEventListener("click", () => selectUtility(""));
   $("period").addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn || btn.dataset.period === state.period) return;
     state.period = btn.dataset.period;
+    renderTabs();
     refresh();
   });
   $("search").addEventListener("input", (e) => { state.query = e.target.value; render(); });
@@ -452,6 +518,9 @@ async function init() {
   // при смене ширины перерисовываем маркеры: на телефоне у них нет попапа
   phone.addEventListener("change", () => { closeSheet(); setView("map"); render(); map.invalidateSize(); });
 
+  renderTabs();
+  document.fonts.ready.then(renderTabs);
+  window.addEventListener("resize", renderTabs);
   setInterval(refresh, REFRESH_MS);
   refresh();
 }

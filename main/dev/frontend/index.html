@@ -7,7 +7,7 @@
   <title>GdeSvet — отключения в Бишкеке</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Oswald:wght@500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -46,22 +46,12 @@
         <button type="button" data-period="today" class="on">Сегодня</button>
         <button type="button" data-period="tomorrow">Завтра</button>
         <button type="button" data-period="week">Неделя</button>
+        <i class="tab-line" id="tab-line" aria-hidden="true"></i>
       </div>
 
       <div class="band mobile-only" aria-hidden="true"></div>
 
-      <svg class="ornament" viewBox="0 0 120 120" aria-hidden="true">
-        <g fill="none" stroke="currentColor" stroke-width="1.2">
-          <circle cx="60" cy="60" r="56"/>
-          <circle cx="60" cy="60" r="50" stroke-dasharray="1.5 3.5"/>
-          <circle cx="60" cy="60" r="38"/>
-          <rect x="30" y="30" width="60" height="60" transform="rotate(45 60 60)"/>
-          <rect x="38" y="38" width="44" height="44"/>
-          <path d="M60 16c8 10 8 18 0 28-8-10-8-18 0-28zM60 104c8-10 8-18 0-28-8 10-8 18 0 28zM16 60c10-8 18-8 28 0-10 8-18 8-28 0zM104 60c-10-8-18-8-28 0 10 8 18 8 28 0z"/>
-          <circle cx="60" cy="60" r="9"/>
-          <circle cx="60" cy="60" r="3" fill="currentColor"/>
-        </g>
-      </svg>
+      <div class="side-status" id="side-status" aria-live="polite">Загрузка…</div>
 
       <div class="side-actions">
         <button type="button" class="btn-report" data-open="scr-report">
@@ -84,8 +74,10 @@
           <b id="view-label">Список</b>
           <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
+        <button type="button" class="list-close" id="list-close" aria-label="Закрыть список">
+          <svg class="li" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+        </button>
       </header>
-      <div id="error" class="error" hidden></div>
       <div class="list-scroll">
         <ul id="list" class="list"></ul>
         <div class="list-end"><span>Это все отключения</span></div>
@@ -96,6 +88,7 @@
     <!-- Карта -->
     <main class="map-wrap">
       <div id="map"></div>
+      <div id="error" class="error" hidden></div>
       <div class="badge-top" id="updated">Загрузка…</div>
       <div class="legend">
         <div><i class="lg solid"></i>Плановое отключение</div>
