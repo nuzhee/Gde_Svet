@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -14,7 +14,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app import areas
-from backend.app.config import COLLECT_INTERVAL_MIN, LLM_API_KEY, LLM_MODEL, OUTAGE_NOTICE_URLS, TZ
+from backend.app.config import (
+    COLLECT_INTERVAL_MIN, LLM_API_KEY, LLM_MODEL, OPEN_ENDED_HOURS, OUTAGE_NOTICE_URLS,
+    TZ, YANDEX_GEOCODER_KEY,
+)
 from backend.app.db import SessionLocal, init_db
 from backend.app.geocoder import Geocoder
 from backend.app.models import Announcement, Outage
@@ -260,7 +263,25 @@ def run_pipeline(retry_errors: bool = False) -> CollectResult:
             db.rollback()
             collected = 0
         ok, errors = process_pending(db, retry_errors, retry_transient=True)
+        if YANDEX_GEOCODER_KEY:
+            geocode_missing_zones(db)
     return CollectResult(collected=collected, processed=ok, errors=errors)
+
+
+def geocode_missing_zones(db: Session) -> None:
+    now = datetime.now(timezone.utc)
+    recent = now - timedelta(hours=OPEN_ENDED_HOURS)
+    query = select(Outage).where(
+        or_(Outage.area_raw.startswith("В границах "), Outage.area_raw.startswith("в границах ")),
+        or_(Outage.lat.is_(None), Outage.lon.is_(None)),
+        or_(Outage.ends_at > now, Outage.ends_at.is_(None) & (Outage.starts_at > recent)),
+    ).order_by(Outage.starts_at, Outage.id).limit(BATCH_SIZE)
+    geocoder = Geocoder()
+    for outage in db.scalars(query).all():
+        geocoder.apply(db, outage)
+        if outage.lat is not None and outage.lon is not None:
+            log.info("Найдена точка для зоны отключения %s (%s)", outage.id, outage.utility)
+    db.commit()
 
 
 async def background_loop() -> None:

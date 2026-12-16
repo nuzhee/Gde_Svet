@@ -32,7 +32,8 @@ SEARCH_PARAMS = {
 STREET = re.compile(r"(?:^|\s)(?:ул(?:ица)?|пр(?:оспект|-т)?|бульвар|пер(?:еулок)?)(?:\.\s*|\s+|$)", re.I)
 VILLAGE = re.compile(r"^с(?:ело)?(?:\.\s*|\s+)", re.I)
 NEIGHBORHOOD = re.compile(r"^(?:ж/м|жилмассив|мкр\.?|микрорайон)\s+", re.I)
-INTRO = re.compile(r"^(?:отрезки\b|в\s+границах(?:\s+улиц)?\b)\s*:?\s*", re.I)
+ZONE_PREFIX = re.compile(r"^в\s+границах(?:\s+улиц)?\b\s*:?\s*", re.I)
+INTRO = re.compile(r"^отрезки\b\s*:?\s*", re.I)
 HOUSE_TOKEN = r"\d+[а-яa-z]?(?:/\d+[а-яa-z]?)?"
 HOUSE = re.compile(rf"(?:(?:д(?:ом)?\.?\s*|№\s*)?({HOUSE_TOKEN}))", re.I)
 AREA_TYPES = {"district", "locality"}
@@ -88,9 +89,12 @@ def _street_key(name: str) -> str:
 
 def _targets(raw: str, area: str | None) -> list[Target]:
     """Принимаем явно названный дом, улицу или населённый пункт."""
-    text, introductions = INTRO.subn("", re.sub(r'[«»"]', "", raw.strip()))
+    text, zone = ZONE_PREFIX.subn("", re.sub(r'[«»"]', "", raw.strip()))
+    text, introductions = INTRO.subn("", text)
     text = text.partition("(")[0].strip()
-    if introductions:
+    if zone:
+        text = re.sub(r"\s+-\s+|[–—]", ",", text)
+    elif introductions:
         text = re.split(r"\s+[-–—]\s+|[–—]", text, maxsplit=1)[0]
     parts = [part.strip() for part in re.split(r"[,;]", text) if part.strip()]
     villages = [VILLAGE.sub("", part) for part in parts if VILLAGE.match(part) and not STREET.search(part)]
@@ -100,10 +104,14 @@ def _targets(raw: str, area: str | None) -> list[Target]:
     locality = f"село {village}" if village else "Бишкек"
     region = "Чуйская область" if village else ""
     streets = [(idx, part) for idx, part in enumerate(parts) if STREET.search(part)]
-    if introductions and parts and not streets and not villages and not neighborhoods:
+    if (zone or introductions) and parts and not streets and not villages and not neighborhoods:
         streets = [(0, parts[0])]
     targets: list[Target] = []
-    if streets and not re.search(r"границ|пересеч|угол|перекр[её]ст", text, re.I):
+    if zone:
+        for _, street in streets:
+            name = re.sub(r"^ул\.\s*", "улица ", street, flags=re.I).rstrip(".…")
+            targets.append(Target(name, "street", locality, region=region))
+    elif streets and not re.search(r"границ|пересеч|угол|перекр[её]ст", text, re.I):
         idx, street = streets[0]
         # Номер дома читаем только сразу после первой улицы.
         candidates = []
