@@ -24,7 +24,7 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://gdesvet:gdesvet@l
 # Хостинги выдают postgresql://, а у нас драйвер psycopg 3
 if DATABASE_URL.startswith(("postgres://", "postgresql://")):
     DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.split("://", 1)[1]
-LLM_API_URL = os.getenv("LLM_API_URL", "https://api.openai.com/v1").rstrip("/")
+LLM_API_URL = (os.getenv("LLM_API_URL", "").strip() or "https://generativelanguage.googleapis.com/v1beta/openai").rstrip("/")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 YANDEX_GEOCODER_KEY = os.getenv("YANDEX_GEOCODER_KEY", "").strip()
 LLM_MODEL = os.getenv("LLM_MODEL", "")

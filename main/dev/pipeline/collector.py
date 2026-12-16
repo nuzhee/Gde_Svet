@@ -230,6 +230,7 @@ def process_pending(db: Session, retry_errors: bool = False, *, retry_transient:
     elif retry_transient:
         temporary = or_(
             Announcement.error.startswith("Ошибка сети при обращении к LLM:"),
+            Announcement.error.startswith("LLM вернула статус 401:"),
             *(Announcement.error.startswith(f"LLM вернула статус {code}:") for code in TRANSIENT_STATUSES),
         )
         eligible |= (Announcement.status == "error") & temporary
@@ -244,8 +245,8 @@ def process_pending(db: Session, retry_errors: bool = False, *, retry_transient:
             ok += 1
         else:
             errors += 1
-            if ann.error and ann.error.startswith("LLM вернула статус 429:"):
-                # Квота исчерпана. Остальные записи дождутся следующего сбора.
+            if ann.error and ann.error.startswith(("LLM вернула статус 401:", "LLM вернула статус 429:")):
+                # При ошибке ключа или лимите приостанавливаем очередь.
                 break
     return ok, errors
 
