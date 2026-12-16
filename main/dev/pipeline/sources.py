@@ -66,7 +66,7 @@ def find_links(html: str, base_url: str, pattern: str) -> list[str]:
         url = urldefrag(urljoin(base_url, a["href"]))[0]
         parts = urlsplit(url)
         host = (parts.hostname or "").lower().removeprefix("www.")
-        if parts.scheme != "https" or host != base_host:
+        if parts.scheme not in {"http", "https"} or host != base_host:
             continue
         if not re.fullmatch(pattern, parts.path):
             continue

@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app import areas
-from backend.app.config import COLLECT_INTERVAL_MIN, LLM_API_KEY, LLM_MODEL, TZ
+from backend.app.config import COLLECT_INTERVAL_MIN, LLM_API_KEY, LLM_MODEL, OUTAGE_NOTICE_URLS, TZ
 from backend.app.db import SessionLocal, init_db
 from backend.app.geocoder import Geocoder
 from backend.app.models import Announcement, Outage
@@ -22,7 +22,7 @@ from backend.app.models import Announcement, Outage
 from .ai import AIError, TRANSIENT_STATUSES, parse_announcement
 from .nesk import INDEX, parse_nesk_schedule, schedule_links
 from .schemas import CollectResult, ParsedAnnouncement
-from .sources import SOURCES, fetch_source, make_client
+from .sources import SOURCES, fetch_notice, fetch_source, make_client
 
 log = logging.getLogger(__name__)
 
@@ -135,6 +135,18 @@ def collect(db: Session) -> int:
     known = set(db.scalars(select(Announcement.url).where(Announcement.url.is_not(None))))
     added = 0
     with make_client() as client:
+        for url in OUTAGE_NOTICE_URLS:
+            if url in known:
+                continue
+            try:
+                item = fetch_notice(client, url)
+            except (httpx.HTTPError, ImportError, ValueError) as error:
+                log.warning("Не удалось загрузить объявление по прямой ссылке %s: %s", url, error)
+                continue
+            known.add(item.url)
+            if add_announcement(db, item.source, item.url, item.text):
+                added += 1
+                log.info("Загружено объявление по прямой ссылке: %s", url)
         try:
             with httpx.Client(
                 verify=False,
