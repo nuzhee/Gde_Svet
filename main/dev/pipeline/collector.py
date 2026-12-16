@@ -136,7 +136,13 @@ def collect(db: Session) -> int:
     added = 0
     with make_client() as client:
         try:
-            added += collect_nesk(db, client)
+            with httpx.Client(
+                verify=False,
+                headers=client.headers,
+                timeout=client.timeout,
+                follow_redirects=client.follow_redirects,
+            ) as nesk_client:
+                added += collect_nesk(db, nesk_client)
         except Exception as error:  # сбой одного источника не блокирует остальные
             db.rollback()
             log.exception("НЭСК: ошибка сбора графиков: %s", error)
