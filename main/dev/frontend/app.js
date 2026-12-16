@@ -24,7 +24,6 @@ const isoDayFmt = fmt({ year: "numeric", month: "2-digit", day: "2-digit" });
 
 const state = { outages: [], utility: "", period: "today", query: "", selected: null, view: "map", loaded: null, failed: false };
 const phone = window.matchMedia("(max-width: 700px)");
-const pick = { latlng: null, marker: null }; // выбор точки для сообщения жителя
 let markers = new Map(); // ID отключения -> маркер
 const markersLayer = L.layerGroup();
 
@@ -412,71 +411,10 @@ function panAboveSheet(latlng) {
 }
 
 function setView(view) {
-  if (view !== "map") map.off("click", pickPoint);
   state.view = view;
   document.body.classList.toggle("m-list", view === "list");
   $("view-label").textContent = view === "list" ? "Карта" : "Список";
   if (view === "map") map.invalidateSize();
-}
-
-/* ---------- Экраны: сообщить / уведомления ---------- */
-
-function openScreen(id) {
-  closeScreens();
-  closeSheet();
-  $(id).hidden = false;
-}
-
-function closeScreens() {
-  map.off("click", pickPoint);
-  document.querySelectorAll(".screen").forEach((el) => { el.hidden = true; });
-}
-
-function validateReport() {
-  const type = document.querySelector("#rp-types .opt.on");
-  $("rp-submit").disabled = !(type && ($("rp-addr").value.trim() || pick.latlng));
-}
-
-function validateNotify() {
-  const any = document.querySelector("#nt-types input:checked");
-  $("nt-submit").disabled = !($("nt-addr").value.trim() && any);
-}
-
-function startPick() {
-  closeScreens();
-  if (state.view === "list") setView("map");
-  toast("Коснитесь карты, чтобы указать точку");
-  map.once("click", pickPoint);
-}
-
-function pickPoint(e) {
-  pick.latlng = e.latlng;
-  if (pick.marker) pick.marker.remove();
-  pick.marker = L.circleMarker(e.latlng, { radius: 9, color: "#14161A", weight: 2, dashArray: "3 3", fillColor: "#FFC400", fillOpacity: 0.9 }).addTo(map);
-  $("rp-pick").classList.add("done");
-  $("rp-pick-label").textContent = "Точка выбрана";
-  openScreen("scr-report");
-  validateReport();
-}
-
-function initScreens() {
-  document.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => openScreen(b.dataset.open)));
-  document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeScreens));
-  $("rp-types").addEventListener("click", (e) => {
-    const btn = e.target.closest(".opt");
-    if (!btn) return;
-    document.querySelectorAll("#rp-types .opt").forEach((o) => o.classList.toggle("on", o === btn));
-    validateReport();
-  });
-  $("rp-addr").addEventListener("input", validateReport);
-  $("rp-pick").addEventListener("click", startPick);
-  $("nt-addr").addEventListener("input", validateNotify);
-  $("nt-types").addEventListener("change", validateNotify);
-  // сервер пока не принимает сообщения жителей и подписки, поэтому честно говорим об этом
-  $("report-form").addEventListener("submit", (e) => { e.preventDefault(); toast("Приём сообщений жителей пока не подключён к серверу"); });
-  $("notify-form").addEventListener("submit", (e) => { e.preventDefault(); toast("Подписки пока не подключены к серверу"); });
-  $("nt-connect").addEventListener("click", () => toast("Telegram-бот пока не подключён"));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeScreens(); closeSheet(); } });
 }
 
 /* ---------- Загрузка ---------- */
@@ -536,7 +474,7 @@ function init() {
     const btn = e.target.closest(".item");
     if (btn) selectOutage(Number(btn.dataset.id));
   });
-  initScreens();
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
   $("view-toggle").addEventListener("click", () => setView(state.view === "map" ? "list" : "map"));
   $("scrim").addEventListener("click", closeSheet);
   $("sheet").addEventListener("click", (e) => {
