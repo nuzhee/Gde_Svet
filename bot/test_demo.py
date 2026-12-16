@@ -13,7 +13,7 @@ from backend import Backend
 from demo import DemoAPI
 from i18n import button, selected_languages, tr
 from keyboards import AREAS_PER_PAGE
-from main import deliver_notifications, dp, format_outage, register_telegram_menu
+from main import AI_CHAT_BUTTON, deliver_notifications, dp, format_outage, register_telegram_menu
 
 START = button("ru", "start")
 MY_AREA = button("ru", "my_area")
@@ -102,8 +102,15 @@ class DemoTest(IsolatedAsyncioTestCase):
         self.assertEqual(start.photo.path.name, "welcome.png")
         self.assertTrue(start.photo.path.is_file())
         self.assertEqual([button.text for row in start.reply_markup.keyboard for button in row],
-                         [MY_AREA, OUTAGES, MAP, START, LANGUAGE, DEMO_NEW, DEMO_CHECK])
-        self.assertEqual(await self.command(MAP), [tr("ru", "map_coming_soon")])
+                         [MY_AREA, OUTAGES, MAP, AI_CHAT_BUTTON, START, LANGUAGE, DEMO_NEW, DEMO_CHECK])
+        prompt, = await self.dispatch(text=MAP)
+        self.assertIn("https://gdesvet.up.railway.app/", prompt.text)
+        yes, no = prompt.reply_markup.inline_keyboard[0]
+        self.assertEqual((yes.text, yes.url), ("Да", "https://gdesvet.up.railway.app/"))
+        self.assertEqual(no.text, "Нет")
+        cancelled, = await self.dispatch(callback=no.callback_data)
+        self.assertEqual(cancelled.text, "Переход отменён.")
+        self.assertIsNone(cancelled.reply_markup)
         restarted, = await self.dispatch(text=START)
         self.assertIsInstance(restarted, SendPhoto)
         self.assertEqual(restarted.caption, start.caption)
@@ -145,7 +152,7 @@ class DemoTest(IsolatedAsyncioTestCase):
         self.assertIn("Language updated", english.text)
         self.assertIn(button("en", "my_area"), [b.text for row in english.reply_markup.keyboard for b in row])
         self.assertIn("Welcome to GdeSvet", (await self.command(button("en", "start")))[0])
-        self.assertEqual(await self.command(button("en", "map")), [tr("en", "map_coming_soon")])
+        self.assertIn(tr("en", "map_confirm"), (await self.command(button("en", "map")))[0])
         picker, = await self.dispatch(text=button("en", "my_area"))
         self.assertIn("Choose an area", picker.text)
         selected, = await self.dispatch(callback=self.callback_for(picker, "Юг-2"))
@@ -160,7 +167,7 @@ class DemoTest(IsolatedAsyncioTestCase):
         kyrgyz, = await self.dispatch(callback=self.callback_for(menu, "Кыргызча"))
         self.assertIn("Тил тандалды", kyrgyz.text)
         self.assertIn("кош келиңиз", (await self.command(button("ky", "start")))[0])
-        self.assertEqual(await self.command(button("ky", "map")), [tr("ky", "map_coming_soon")])
+        self.assertIn(tr("ky", "map_confirm"), (await self.command(button("ky", "map")))[0])
         area, = await self.dispatch(text=button("ky", "my_area"))
         self.assertIn("Менин районум: Юг-2", area.text)
         new, = await self.dispatch(text=button("ky", "demo_new"))

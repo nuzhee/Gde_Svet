@@ -11,14 +11,17 @@ from urllib.parse import urlsplit
 
 import httpx
 from aiogram import Bot, Dispatcher, F
-from aiogram.enums import ChatAction
+from aiogram.enums import ChatAction, ParseMode
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     BotCommandScopeAllPrivateChats,
     CallbackQuery,
     FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
     KeyboardButton,
+    LinkPreviewOptions,
     MenuButtonCommands,
     Message,
     ReplyKeyboardMarkup,
@@ -50,6 +53,7 @@ logger = logging.getLogger(__name__)
 UTILITY_ICONS = {"electricity": "⚡", "water": "💧", "heating": "♨️", "gas": "🔥"}
 API_ERRORS = (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError)
 DEFAULT_BACKEND_URL = "http://127.0.0.1:8000"
+PUBLIC_MAP_URL = "https://gdesvet.up.railway.app/"
 AI_MODE_USERS: set[int] = set()
 AI_CHAT_BUTTON = "🤖 ИИ-чат"
 AI_BACK_BUTTON = "⬅️ Назад в меню"
@@ -142,7 +146,25 @@ async def greet(message: Message, demo: DemoAPI | None = None):
 
 @dp.message(F.chat.type == "private", F.text.in_(button_labels("map")))
 async def show_map(message: Message):
-    await message.answer(tr(message_language(message), "map_coming_soon"))
+    lang = message_language(message)
+    markup = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text=tr(lang, "map_yes"), url=PUBLIC_MAP_URL),
+        InlineKeyboardButton(text=tr(lang, "map_no"), callback_data="map:cancel"),
+    ]])
+    await message.answer(
+        f"{tr(lang, 'map_confirm')}\n\n<code>{PUBLIC_MAP_URL}</code>",
+        parse_mode=ParseMode.HTML,
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+        reply_markup=markup,
+    )
+
+
+@dp.callback_query(F.message.chat.type == "private", F.data == "map:cancel")
+async def cancel_map(query: CallbackQuery):
+    await query.answer()
+    if isinstance(query.message, Message):
+        lang = chat_language(query.message.chat.id, query.from_user.language_code)
+        await query.message.edit_text(tr(lang, "map_cancelled"))
 
 
 @dp.message(F.chat.type == "private", F.text.in_(button_labels("language")))
