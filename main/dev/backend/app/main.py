@@ -39,13 +39,19 @@ UTILITIES = ("electricity", "water", "heating", "gas")
 async def lifespan(app: FastAPI):
     init_db()
     task = None
-    if COLLECT_INTERVAL_MIN > 0 and LLM_API_KEY:
+    if COLLECT_INTERVAL_MIN > 0 and LLM_API_KEY and LLM_MODEL:
         task = asyncio.create_task(background_loop())
     else:
-        log.info("Фоновый сбор выключен")
-    yield
-    if task:
-        task.cancel()
+        log.info("Фоновый сбор выключен: проверьте COLLECT_INTERVAL_MIN, LLM_API_KEY и LLM_MODEL")
+    try:
+        yield
+    finally:
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(title="GdeSvet", lifespan=lifespan)
@@ -57,12 +63,23 @@ def require_admin(x_admin_token: str | None = Header(None)) -> None:
         raise HTTPException(403, "Нужен заголовок X-Admin-Token")
 
 
+def _as_utc(value: datetime) -> datetime:
+    # SQLite не сохраняет часовой пояс; в БД все даты записываются как UTC.
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def effective_end(o: Outage) -> datetime:
-    return o.ends_at or o.starts_at + timedelta(hours=OPEN_ENDED_HOURS)
+    start = _as_utc(o.starts_at)
+    return _as_utc(o.ends_at) if o.ends_at else start + timedelta(hours=OPEN_ENDED_HOURS)
 
 
 def status_of(o: Outage, now: datetime) -> Status:
-    if now < o.starts_at:
+    start = _as_utc(o.starts_at)
+    now = _as_utc(now)
+    # Для date_only период охватывает полные календарные дни без точных часов.
+    if now < start:
         return "planned"
     return "active" if now < effective_end(o) else "finished"
 
@@ -75,8 +92,9 @@ def to_out(o: Outage, now: datetime) -> OutageOut:
         status=status_of(o, now),
         area=o.area,
         area_raw=o.area_raw,
-        starts_at=o.starts_at.astimezone(TZ),
-        ends_at=o.ends_at.astimezone(TZ) if o.ends_at else None,
+        starts_at=_as_utc(o.starts_at).astimezone(TZ),
+        ends_at=_as_utc(o.ends_at).astimezone(TZ) if o.ends_at else None,
+        date_only=o.date_only,
         reason=o.reason,
         source_url=o.announcement.url,
     )
@@ -106,28 +124,25 @@ def list_outages(
     if utility:
         q = q.where(Outage.utility == utility)
     if area:
-        q = q.where(Outage.area == area)
+        canonical_area = areas.find(area)
+        q = q.where(Outage.area == (canonical_area or area))
     if date:
         day_start = datetime.combine(date, time.min, tzinfo=TZ)
         day_end = day_start + timedelta(days=1)
-        # грубый фильтр в SQL, точное пересечение — ниже в Python
-        q = q.where(Outage.starts_at < day_end, Outage.starts_at >= day_start - timedelta(days=30))
-    else:
-        q = q.where(Outage.starts_at >= now - timedelta(days=7))
-        if active:
-            q = q.where(Outage.starts_at <= now)
+        # Длительное отключение могло начаться раньше выбранного дня.
+        q = q.where(Outage.starts_at < day_end)
     result = []
     for o in db.scalars(q):
         st = status_of(o, now)
         if date:
-            if not (o.starts_at < day_end and effective_end(o) > day_start):
+            if not (_as_utc(o.starts_at) < day_end.astimezone(timezone.utc)
+                    and effective_end(o) > day_start.astimezone(timezone.utc)):
                 continue
-            if active and st != "active":
-                continue
-        elif active:
-            if st != "active":
-                continue
-        elif st == "finished":
+        elif not active and st != "active" and _as_utc(o.starts_at) < now - timedelta(days=7):
+            continue
+        if active and st != "active":
+            continue
+        if not date and not active and st == "finished":
             continue
         result.append(to_out(o, now))
     return result
@@ -147,11 +162,11 @@ def get_stats(db: Session = Depends(get_db)) -> StatsOut:
     now = datetime.now(timezone.utc)
     active = dict.fromkeys(UTILITIES, 0)
     planned = dict.fromkeys(UTILITIES, 0)
-    for o in db.scalars(select(Outage).where(Outage.starts_at >= now - timedelta(days=7))):
+    for o in db.scalars(select(Outage)):
         st = status_of(o, now)
         if st == "active":
             active[o.utility] += 1
-        elif st == "planned":
+        elif st == "planned" and _as_utc(o.starts_at) >= now - timedelta(days=7):
             planned[o.utility] += 1
     ann = dict.fromkeys(("new", "processed", "error"), 0)
     for status, n in db.execute(select(Announcement.status, func.count()).group_by(Announcement.status)):
