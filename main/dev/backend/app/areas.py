@@ -21,6 +21,7 @@ def normalize(name: str) -> str:
 
 _raw = json.loads((Path(__file__).parent / "areas.json").read_text(encoding="utf-8"))
 AREAS: list[AreaOut] = [AreaOut(name=a["name"], lat=a["lat"], lon=a["lon"]) for a in _raw]
+VERIFIED_CENTERS = {a["name"]: (a["lat"], a["lon"]) for a in _raw if a.get("verified")}
 _INDEX: dict[str, str] = {}
 for _a in _raw:
     for _n in [_a["name"], *_a.get("aliases", [])]:
@@ -29,6 +30,10 @@ for _a in _raw:
 
 def find(name: str) -> str | None:
     return _INDEX.get(normalize(name))
+
+
+def find_location(location: str) -> str | None:
+    return find(re.split(r"[(,;]", location, maxsplit=1)[0])
 
 
 def names() -> list[str]:

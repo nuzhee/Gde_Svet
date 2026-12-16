@@ -16,6 +16,12 @@ MESSAGES = {
     "start": ("Старт", "Start", "Баштоо"),
     "my_area": ("Мой район", "My area", "Менин районум"),
     "outages": ("Отключения", "Outages", "Өчүрүүлөр"),
+    "map": ("Открыть карту", "Open map", "Картаны ачуу"),
+    "map_coming_soon": (
+        "Карта отключений появится здесь позже.",
+        "The outage map will be available here soon.",
+        "Өчүрүүлөрдүн картасы бул жерде кийин жеткиликтүү болот.",
+    ),
     "language": ("Язык", "Language", "Тил"),
     "demo_new": ("Создать тестовое отключение", "Create a demo outage", "Сыноо өчүрүүсүн түзүү"),
     "demo_check": ("Проверить уведомления", "Check notifications", "Билдирмелерди текшерүү"),
@@ -102,7 +108,7 @@ MESSAGES = {
 
 EMOJI = {
     "start": "🏠", "my_area": "📍", "outages": "📋", "language": "🌐", "demo_new": "🧪",
-    "demo_check": "🔔", "change_area": "🔄", "unsubscribe": "🔕",
+    "demo_check": "🔔", "change_area": "🔄", "unsubscribe": "🔕", "map": "🗺",
 }
 
 

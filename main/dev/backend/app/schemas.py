@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 Utility = Literal["electricity", "water", "heating", "gas"]
 Kind = Literal["planned", "emergency"]
 Status = Literal["planned", "active", "finished"]
+Precision = Literal["house", "street", "area"]
 
 
 class OutageOut(BaseModel):
@@ -16,14 +17,36 @@ class OutageOut(BaseModel):
     status: Status
     area: str | None
     area_raw: str
+    lat: float | None = None
+    lon: float | None = None
+    precision: Precision | None = None
     starts_at: datetime
     ends_at: datetime | None
+    date_only: bool = False
     reason: str | None
     source_url: str | None
 
 
 class OutageDetail(OutageOut):
     raw_text: str
+
+
+class SubscriptionIn(BaseModel):
+    area: str = Field(min_length=1, max_length=128)
+
+
+class SubscriptionOut(BaseModel):
+    area: str | None
+
+
+class BotNotification(BaseModel):
+    chat_id: int
+    outage: OutageOut
+
+
+class NotificationAck(BaseModel):
+    chat_id: int = Field(gt=0, le=2**63 - 1)
+    outage_id: int = Field(gt=0, le=2**31 - 1)
 
 
 class AreaOut(BaseModel):
@@ -39,9 +62,9 @@ class StatsOut(BaseModel):
 
 
 class AnnouncementIn(BaseModel):
-    text: str = Field(min_length=20)
-    url: str | None = None
-    source: str = "manual"
+    text: str = Field(min_length=20, max_length=50_000)
+    url: str | None = Field(default=None, max_length=1024)
+    source: str = Field(default="manual", min_length=1, max_length=64)
 
 
 class AnnouncementOut(BaseModel):

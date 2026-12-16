@@ -1,10 +1,11 @@
 """Таблицы SQLAlchemy: сырые объявления и отключения."""
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
+from .schemas import Precision
 
 
 def _utcnow() -> datetime:
@@ -37,8 +38,36 @@ class Outage(Base):
     kind: Mapped[str] = mapped_column(String(16), default="planned")
     area: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     area_raw: Mapped[str] = mapped_column(String(256))
+    lat: Mapped[float | None]
+    lon: Mapped[float | None]
+    precision: Mapped[Precision | None] = mapped_column(String(8))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    date_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     announcement: Mapped[Announcement] = relationship(back_populates="outages")
+
+
+class GeocodeCache(Base):
+    __tablename__ = "geocode_cache"
+
+    query: Mapped[str] = mapped_column(Text, primary_key=True)
+    lat: Mapped[float | None]
+    lon: Mapped[float | None]
+    precision: Mapped[Precision | None] = mapped_column(String(8))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class BotSubscription(Base):
+    __tablename__ = "bot_subscriptions"
+
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    area: Mapped[str] = mapped_column(String(128), index=True)
+
+
+class BotOutageSeen(Base):
+    __tablename__ = "bot_outages_seen"
+
+    chat_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    outage_id: Mapped[int] = mapped_column(ForeignKey("outages.id", ondelete="CASCADE"), primary_key=True, index=True)

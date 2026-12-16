@@ -10,7 +10,7 @@ AREAS_PER_PAGE = 8
 
 
 def main_menu(lang: str, demo: bool) -> ReplyKeyboardMarkup:
-    rows = [["my_area", "outages"], ["start", "language"]]
+    rows = [["my_area", "outages"], ["map"], ["start", "language"]]
     if demo:
         rows.extend([["demo_new"], ["demo_check"]])
     keyboard = [[KeyboardButton(text=button(lang, key)) for key in row] for row in rows]

@@ -6,18 +6,19 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 from aiogram import Bot
-from aiogram.methods import AnswerCallbackQuery
+from aiogram.methods import AnswerCallbackQuery, SendPhoto
 from aiogram.types import Update
 
 from backend import Backend
 from demo import DemoAPI
 from i18n import button, selected_languages, tr
 from keyboards import AREAS_PER_PAGE
-from main import deliver_notifications, dp, register_telegram_menu
+from main import deliver_notifications, dp, format_outage, register_telegram_menu
 
 START = button("ru", "start")
 MY_AREA = button("ru", "my_area")
 OUTAGES = button("ru", "outages")
+MAP = button("ru", "map")
 LANGUAGE = button("ru", "language")
 DEMO_NEW = button("ru", "demo_new")
 DEMO_CHECK = button("ru", "demo_check")
@@ -60,7 +61,7 @@ class DemoTest(IsolatedAsyncioTestCase):
         return [call.args[0] for call in send.await_args_list if not isinstance(call.args[0], AnswerCallbackQuery)]
 
     async def command(self, text: str) -> list[str]:
-        return [method.text for method in await self.dispatch(text=text)]
+        return [method.caption if isinstance(method, SendPhoto) else method.text for method in await self.dispatch(text=text)]
 
     @staticmethod
     def callback_for(method, label: str) -> str:
@@ -97,10 +98,15 @@ class DemoTest(IsolatedAsyncioTestCase):
 
     async def test_all_demo_steps_work_with_buttons(self):
         start, = await self.dispatch(text="/start")
+        self.assertIsInstance(start, SendPhoto)
+        self.assertEqual(start.photo.path.name, "welcome.png")
+        self.assertTrue(start.photo.path.is_file())
         self.assertEqual([button.text for row in start.reply_markup.keyboard for button in row],
-                         [MY_AREA, OUTAGES, START, LANGUAGE, DEMO_NEW, DEMO_CHECK])
+                         [MY_AREA, OUTAGES, MAP, START, LANGUAGE, DEMO_NEW, DEMO_CHECK])
+        self.assertEqual(await self.command(MAP), [tr("ru", "map_coming_soon")])
         restarted, = await self.dispatch(text=START)
-        self.assertEqual(restarted.text, start.text)
+        self.assertIsInstance(restarted, SendPhoto)
+        self.assertEqual(restarted.caption, start.caption)
         self.assertEqual(restarted.reply_markup, start.reply_markup)
         picker, = await self.dispatch(text=MY_AREA)
         selected, = await self.dispatch(callback=self.callback_for(picker, "Юг-2"))
@@ -139,6 +145,7 @@ class DemoTest(IsolatedAsyncioTestCase):
         self.assertIn("Language updated", english.text)
         self.assertIn(button("en", "my_area"), [b.text for row in english.reply_markup.keyboard for b in row])
         self.assertIn("Welcome to GdeSvet", (await self.command(button("en", "start")))[0])
+        self.assertEqual(await self.command(button("en", "map")), [tr("en", "map_coming_soon")])
         picker, = await self.dispatch(text=button("en", "my_area"))
         self.assertIn("Choose an area", picker.text)
         selected, = await self.dispatch(callback=self.callback_for(picker, "Юг-2"))
@@ -153,6 +160,7 @@ class DemoTest(IsolatedAsyncioTestCase):
         kyrgyz, = await self.dispatch(callback=self.callback_for(menu, "Кыргызча"))
         self.assertIn("Тил тандалды", kyrgyz.text)
         self.assertIn("кош келиңиз", (await self.command(button("ky", "start")))[0])
+        self.assertEqual(await self.command(button("ky", "map")), [tr("ky", "map_coming_soon")])
         area, = await self.dispatch(text=button("ky", "my_area"))
         self.assertIn("Менин районум: Юг-2", area.text)
         new, = await self.dispatch(text=button("ky", "demo_new"))
@@ -165,7 +173,7 @@ class DemoTest(IsolatedAsyncioTestCase):
         self.assertIn("Мой район: Юг-2", (await self.command(MY_AREA))[0])
 
         another_chat, = await self.dispatch(text="/start", chat_id=11)
-        self.assertIn("Добро пожаловать", another_chat.text)
+        self.assertIn("Добро пожаловать", another_chat.caption)
 
     async def test_backend_check_reports_missing_private_endpoint(self):
         def without_notifications(request):
@@ -193,13 +201,27 @@ class DemoTest(IsolatedAsyncioTestCase):
         )
         bot.set_chat_menu_button.assert_awaited_once()
 
+    def test_outage_ranges(self):
+        event = dict(utility="gas", starts_at="2026-12-15T00:00:00+06:00",
+                     ends_at="2026-12-18T00:00:00+06:00", date_only=True)
+        self.assertIn("15.12–17.12", format_outage(event, "ru"))
+        event.update(ends_at="2026-12-16T00:00:00+06:00")
+        self.assertTrue(format_outage(event, "en").endswith("15.12"))
+        event.update(date_only=False, starts_at="2026-12-15T23:00:00+06:00")
+        self.assertIn("15.12, 23:00–16.12, 00:00", format_outage(event, "ky"))
+
     async def test_failed_acknowledgement_does_not_resend_in_same_process(self):
         await self.backend.subscribe(10, "Юг-2")
+        await self.backend.subscribe(11, "Юг-2")
         self.demo.add_outage("Юг-2")
         awaiting_ack = set()
         bot = AsyncMock()
+        acknowledge = self.backend.acknowledge
+
         async def temporary_failure(*args):
-            raise httpx.ReadTimeout("Test")
+            if args[0] == 10:
+                raise httpx.ReadTimeout("Test")
+            await acknowledge(*args)
 
         with patch.object(self.backend, "acknowledge", side_effect=temporary_failure):
             with self.assertRaises(httpx.ReadTimeout):
@@ -207,6 +229,6 @@ class DemoTest(IsolatedAsyncioTestCase):
 
         self.assertEqual(len(awaiting_ack), 1)
         await deliver_notifications(bot, self.backend, awaiting_ack=awaiting_ack)
-        bot.send_message.assert_awaited_once()
+        self.assertCountEqual([call.args[0] for call in bot.send_message.await_args_list], [10, 11])
         self.assertEqual(await self.backend.pending(), [])
         self.assertEqual(awaiting_ack, set())
