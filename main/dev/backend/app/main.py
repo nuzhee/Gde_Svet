@@ -22,11 +22,13 @@ from .config import ADMIN_TOKEN, COLLECT_INTERVAL_MIN, FRONTEND_DIR, LLM_API_KEY
 from .db import SessionLocal, get_db, init_db
 from .models import Announcement, BotOutageSeen, BotSubscription, Outage
 from .schemas import (
+    AnalyticsOut,
     AnnouncementIn,
     AnnouncementOut,
     AreaOut,
     BotNotification,
     NotificationAck,
+    OutageCounts,
     OutageDetail,
     OutageOut,
     StatsOut,
@@ -187,6 +189,45 @@ def get_stats(db: Session = Depends(get_db)) -> StatsOut:
     for status, n in db.execute(select(Announcement.status, func.count()).group_by(Announcement.status)):
         ann[status] = n
     return StatsOut(active=active, planned=planned, announcements=ann)
+
+
+@app.get("/api/analytics", response_model=AnalyticsOut)
+def get_analytics(
+    days: int = Query(7, ge=7, le=30),
+    db: Session = Depends(get_db),
+) -> AnalyticsOut:
+    now = datetime.now(TZ)
+    first_day = now.date() - timedelta(days=days - 1)
+    period_start = datetime.combine(first_day, time.min, tzinfo=TZ).astimezone(timezone.utc)
+    period_end = period_start + timedelta(days=days)
+    counts = {utility: OutageCounts() for utility in UTILITIES}
+    rows = db.execute(
+        select(Outage, Announcement.source).join(Outage.announcement).where(
+            Announcement.source.in_(("nesk", "bishkek", "gazprom")),
+            (Outage.starts_at >= period_start)
+            | (Outage.ends_at > period_start)
+            | (Outage.ends_at.is_(None) & (Outage.starts_at > period_start - timedelta(hours=OPEN_ENDED_HOURS))),
+        )
+    )
+    seen = set()
+    for outage, source in rows:
+        start = _as_utc(outage.starts_at)
+        end = effective_end(outage)
+        if source != "nesk":
+            # Разбор новости сохраняет отдельную запись на каждый адрес.
+            event = (outage.announcement_id, outage.utility, outage.kind, start, end, outage.reason)
+            if event in seen:
+                continue
+            seen.add(event)
+        resource = counts[outage.utility]
+        if start < period_end and end > period_start:
+            resource.total += 1
+        status = status_of(outage, now)
+        if status == "active":
+            resource.active += 1
+        elif status == "planned":
+            resource.planned += 1
+    return AnalyticsOut(from_date=first_day.isoformat(), to_date=now.date().isoformat(), resources=counts)
 
 
 @app.post("/api/collect", response_model=CollectResult, dependencies=[Depends(require_admin)])

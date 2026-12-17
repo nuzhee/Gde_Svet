@@ -61,6 +61,18 @@ class StatsOut(BaseModel):
     announcements: dict[str, int]
 
 
+class OutageCounts(BaseModel):
+    total: int = 0
+    active: int = 0
+    planned: int = 0
+
+
+class AnalyticsOut(BaseModel):
+    from_date: str
+    to_date: str
+    resources: dict[Utility, OutageCounts]
+
+
 class AnnouncementIn(BaseModel):
     text: str = Field(min_length=20, max_length=50_000)
     url: str | None = Field(default=None, max_length=1024)

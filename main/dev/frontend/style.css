@@ -70,6 +70,9 @@ h1 { margin: 0; }
 .tabs button { background: none; border: 0; padding: 6px 0 10px; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #8a8a93; transition: color .2s; }
 .tabs button:hover, .tabs button.on { color: #fff; }
 .tab-line { position: absolute; left: 0; bottom: -1px; height: 3px; width: 0; border-radius: 3px; background: var(--gold); transition: transform .25s ease, width .25s ease; }
+.map-nav { display: grid; gap: 12px; }
+.analytics-link { display: grid; place-items: center; min-height: 34px; padding: 0 10px; border: 1px solid #62626d; border-radius: 12px; color: var(--gold); text-decoration: none; font-weight: 700; font-size: 12px; }
+.analytics-link:hover { background: var(--ink-2); border-color: var(--gold); }
 
 .side-status { margin: auto 0; padding: 16px 12px; border: 1px solid var(--ink-line); text-align: center; font-weight: 700; font-size: 15px; line-height: 1.35; }
 .side-status small { display: block; margin-top: 6px; font-size: 11px; font-weight: 500; color: #9a9aa3; }
@@ -269,7 +272,8 @@ h1 { margin: 0; }
   .resources .name, .resources .num { display: none; }
   .resources .short { display: inline; flex: none; }
 
-  .tabs { order: 4; margin: 0 14px; gap: 16px; border-bottom: 0; }
+  .map-nav { order: 4; grid-template-columns: 1fr auto; align-items: center; margin: 0 14px 4px; }
+  .tabs { gap: 10px; border-bottom: 0; }
   .tabs button { padding: 4px 0 8px; }
   .band.mobile-only { order: 5; }
   .side-status, .list-close { display: none; }
@@ -298,4 +302,40 @@ h1 { margin: 0; }
   .side-actions { display: none; }
 
   .toast { bottom: 90px; }
+}
+
+/* ---------- Аналитика ---------- */
+.analytics-page { height: auto; min-height: 100%; overflow: auto; background: var(--paper); }
+.analytics-header { display: flex; align-items: center; justify-content: space-between; padding: 14px max(18px, calc((100% - 864px) / 2)); background: var(--ink); color: var(--cream); }
+.analytics-header .brand-name { color: inherit; text-decoration: none; }
+.analytics-main { width: min(100% - 32px, 864px); margin: 0 auto; padding: clamp(28px, 6vw, 64px) 0 32px; }
+.analytics-main h1 { font-size: clamp(25px, 5vw, 44px); line-height: 1.12; letter-spacing: -.035em; }
+.analytics-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin: 22px 0 16px; }
+.analytics-period, .analytics-resource { font-size: 12px; font-weight: 700; }
+.analytics-period { display: flex; gap: 4px; border: 0; padding: 0; margin: 0; }
+.analytics-period legend { padding: 0 0 5px; }
+.analytics-period label { display: grid; cursor: pointer; }
+.analytics-period input { grid-area: 1 / 1; opacity: 0; }
+.analytics-period span { grid-area: 1 / 1; position: relative; pointer-events: none; display: grid; place-items: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--cream); }
+.analytics-period input:checked + span { background: var(--gold); border-color: var(--ink); }
+.analytics-period input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.analytics-resource { display: grid; gap: 5px; }
+.analytics-resource select, #analytics-retry { min-height: 36px; padding: 0 10px; border: 1px solid var(--ink); border-radius: 9px; background: var(--cream); color: var(--ink); font: 700 13px var(--f-body); }
+.analytics-summary { padding: clamp(10px, 3vw, 24px); border: 1px solid var(--line); border-radius: 16px; background: var(--cream); }
+#analytics-message { margin: 0 0 8px; font-weight: 700; }
+.analytics-dates { margin: 0 0 12px; font-weight: 700; }
+.analytics-table { width: 100%; border-collapse: collapse; }
+.analytics-table th, .analytics-table td { padding: 12px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.analytics-table th:first-child { padding-left: 0; text-align: left; }
+.analytics-table thead th { color: #59564e; font-size: 12px; }
+.analytics-table td { font-size: clamp(16px, 3vw, 22px); font-weight: 800; }
+.resource-dot { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--c); }
+.analytics-note, .analytics-source { color: #59564e; font-size: 12px; line-height: 1.5; }
+.analytics-note { margin: 12px 0 0; }
+.analytics-source { margin-top: 12px; }
+
+@media (max-width: 420px) {
+  .analytics-table th, .analytics-table td { padding: 10px 4px; }
+  .analytics-table thead th, .analytics-table tbody th { font-size: 11px; }
+  .resource-dot { width: 8px; height: 8px; margin-right: 4px; }
 }
