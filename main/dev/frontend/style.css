@@ -234,6 +234,16 @@ h1 { margin: 0; }
   .list-panel { display: none; position: absolute; top: 20px; bottom: 20px; left: calc(var(--side-w) + 30px); width: var(--list-w); z-index: 800; overflow: hidden; border: 1.5px solid var(--ink); border-radius: 18px; box-shadow: 0 12px 30px rgba(20, 22, 26, .22); }
   .has-list .list-panel { display: flex; animation: list-in .22s ease-out; }
   .has-list .legend, .has-list .error { left: calc(var(--list-w) + 24px); }
+
+  /* кнопки ресурсов: «таблетки», выбранная подсвечена цветом ресурса */
+  .resources { display: grid; gap: 7px; }
+  .resources li { border: 0; }
+  .resources button { padding: 5px 9px 5px 6px; background: var(--ink-2); border: 1px solid var(--ink-line); border-radius: 999px; transition: background .15s, border-color .15s; }
+  .resources button:hover { border-color: color-mix(in srgb, var(--c) 55%, var(--ink-line)); }
+  .resources button.on { background: color-mix(in srgb, var(--c) 22%, var(--ink-2)); border-color: var(--c); }
+  .resources button.on::before { display: none; }
+  .resources li .ico { width: 26px; height: 26px; border: 0; border-radius: 50%; color: #fff; box-shadow: 0 0 8px color-mix(in srgb, var(--c) 45%, transparent); }
+  .resources .num { min-width: 28px; padding: 1px 0; border-radius: 999px; background: var(--c); color: #fff; text-align: center; }
 }
 @keyframes list-in { from { transform: translateX(-16px); opacity: 0; } to { transform: none; opacity: 1; } }
 
