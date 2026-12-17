@@ -43,10 +43,15 @@ h1 { margin: 0; }
 /* ---------- Левая панель ---------- */
 .side { background: var(--ink); color: #f3f0e6; padding: 22px 18px 18px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.brand-identity { display: flex; align-items: center; gap: 10px; }
 .brand-mark { width: 30px; height: 34px; border: 0; background: var(--gold); clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%); padding-bottom: 5px; }
 .brand-name { font-family: var(--f-display); font-weight: 800; font-size: 25px; line-height: 1; letter-spacing: .02em; text-transform: lowercase; }
 .brand-name span { color: var(--gold); }
 .brand-sub { margin-top: 5px; font-family: var(--f-mono); font-size: 9px; letter-spacing: .09em; text-transform: uppercase; color: #8a8a93; }
+
+.intro-screen { position: fixed; inset: 0; z-index: 2000; background: #000; color: #f3f0e6; pointer-events: none; }
+.intro-screen .brand-identity { position: absolute; }
+.intro-screen .brand-sub { visibility: hidden; }
 
 .search { display: flex; align-items: center; gap: 8px; background: #f3f0e6; color: var(--ink); padding: 0 10px; height: 36px; margin: 4px 0 14px; }
 .search svg { width: 17px; height: 17px; flex: none; }
