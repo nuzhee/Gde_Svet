@@ -32,6 +32,7 @@ SEARCH_PARAMS = {
 STREET = re.compile(r"(?:^|\s)(?:ул(?:ица)?|пр(?:оспект|-т)?|бульвар|пер(?:еулок)?)(?:\.\s*|\s+|$)", re.I)
 VILLAGE = re.compile(r"^с(?:ело)?(?:\.\s*|\s+)", re.I)
 NEIGHBORHOOD = re.compile(r"^(?:ж/м|жилмассив|мкр\.?|микрорайон)\s+", re.I)
+STREET_LIST = re.compile(r"^ул(?:ица|ицы)?(?:\.\s*|\s+)", re.I)
 ZONE_PREFIX = re.compile(r"^в\s+границах(?:\s+улиц)?\b\s*:?\s*", re.I)
 INTRO = re.compile(r"^отрезки\b\s*:?\s*", re.I)
 HOUSE_TOKEN = r"\d+[а-яa-z]?(?:/\d+[а-яa-z]?)?"
@@ -56,6 +57,7 @@ class Target:
     locality: str = ""
     house: str = ""
     region: str = ""
+    neighborhood: str = ""
 
     def query(self) -> str:
         village = self.name if self.precision == "area" else self.locality
@@ -66,7 +68,8 @@ class Target:
             return ", ".join(part for part in ("Кыргызстан", district, *parts) if part)
         if self.precision != "area":
             name = _street_alias(self.name)
-            return ", ".join(part for part in ("Кыргызстан", self.region, self.locality, name, self.house) if part)
+            parts = ("Кыргызстан", self.region, self.locality, self.neighborhood, name, self.house)
+            return ", ".join(part for part in parts if part)
         return ", ".join(part for part in ("Кыргызстан", self.region, self.locality, self.name, self.house) if part)
 
 
@@ -89,9 +92,10 @@ def _street_key(name: str) -> str:
 
 def _targets(raw: str, area: str | None) -> list[Target]:
     """Принимаем явно названный дом, улицу или населённый пункт."""
-    text, zone = ZONE_PREFIX.subn("", re.sub(r'[«»"]', "", raw.strip()))
+    text, zone = ZONE_PREFIX.subn("", re.sub(r'[«»“”"]', "", raw.strip()))
     text, introductions = INTRO.subn("", text)
-    text = text.partition("(")[0].strip()
+    text, _, detail = text.partition("(")
+    text = text.strip()
     if zone:
         text = re.sub(r"\s+-\s+|[–—]", ",", text)
     elif introductions:
@@ -137,6 +141,17 @@ def _targets(raw: str, area: str | None) -> list[Target]:
         prefix = "микрорайон" if neighborhoods[0].lower().startswith(("мкр", "микрорайон")) else "жилмассив"
         name = NEIGHBORHOOD.sub(f"{prefix} ", neighborhoods[0])
         targets.append(Target(name, "area", "Бишкек"))
+        street_list, closing, _ = detail.partition(")")
+        if closing and STREET_LIST.match(street_list.lstrip()):
+            street_list = STREET_LIST.sub("", street_list.lstrip(), count=1)
+            for part in re.split(r"[,;]", street_list):
+                street = part.strip()
+                if not street or HOUSE.fullmatch(street):
+                    continue
+                if re.match(r"(?:школа|детский сад|детсад)\b", street, re.I):
+                    continue
+                street = street if STREET.match(street) else f"улица {street}"
+                targets.append(Target(street, "street", "Бишкек", neighborhood=name))
     elif area:
         targets.append(Target(area, "area"))
     elif len(known) == 1:

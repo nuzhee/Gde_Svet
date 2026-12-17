@@ -264,15 +264,19 @@ def run_pipeline(retry_errors: bool = False) -> CollectResult:
             collected = 0
         ok, errors = process_pending(db, retry_errors, retry_transient=True)
         if YANDEX_GEOCODER_KEY:
-            geocode_missing_zones(db)
+            geocode_missing_outages(db)
     return CollectResult(collected=collected, processed=ok, errors=errors)
 
 
-def geocode_missing_zones(db: Session) -> None:
+def geocode_missing_outages(db: Session) -> None:
     now = datetime.now(timezone.utc)
     recent = now - timedelta(hours=OPEN_ENDED_HOURS)
     query = select(Outage).where(
-        or_(Outage.area_raw.startswith("В границах "), Outage.area_raw.startswith("в границах ")),
+        or_(
+            Outage.announcement.has(Announcement.source == "nesk"),
+            Outage.area_raw.startswith("В границах "),
+            Outage.area_raw.startswith("в границах "),
+        ),
         or_(Outage.lat.is_(None), Outage.lon.is_(None)),
         or_(Outage.ends_at > now, Outage.ends_at.is_(None) & (Outage.starts_at > recent)),
     ).order_by(Outage.starts_at, Outage.id).limit(BATCH_SIZE)
@@ -280,7 +284,7 @@ def geocode_missing_zones(db: Session) -> None:
     for outage in db.scalars(query).all():
         geocoder.apply(db, outage)
         if outage.lat is not None and outage.lon is not None:
-            log.info("Найдена точка для зоны отключения %s (%s)", outage.id, outage.utility)
+            log.info("Найдена точка для отключения %s (%s)", outage.id, outage.utility)
     db.commit()
 
 
