@@ -1,7 +1,6 @@
 // Фронтенд GdeSvet: карта Leaflet, список отключений, фильтры по ресурсу, периоду и поиску.
 const UTILITIES = ["electricity", "water", "heating", "gas"];
-const UTILITY_NAMES = { electricity: "Свет", water: "Вода", heating: "Отопление", gas: "Газ" };
-const STATUS_NAMES = { planned: "Скоро", active: "Идёт", finished: "Завершено" };
+const { t } = siteLanguage;
 const REFRESH_MS = 5 * 60 * 1000;
 const TZ = "Asia/Bishkek";
 const ZONE_SIZE_M = 400; // сторона квадрата зоны отключения, в метрах
@@ -26,18 +25,22 @@ const ICON_ARROW = '<svg class="li" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6
 const ICON_EXT = '<svg class="li" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>';
 const ICON_X = '<svg class="li" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg>';
 
-const fmt = (opts) => new Intl.DateTimeFormat("ru-RU", { timeZone: TZ, ...opts });
-const timeFmt = fmt({ hour: "2-digit", minute: "2-digit" });
-const dayFmt = fmt({ day: "numeric", month: "long" });
-const isoDayFmt = fmt({ year: "numeric", month: "2-digit", day: "2-digit" });
+const clockOptions = { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+const dayOptions = { timeZone: TZ, day: "numeric", month: "long" };
+let timeFmt = new Intl.DateTimeFormat(siteLanguage.locale, clockOptions);
+let dayFmt = new Intl.DateTimeFormat(siteLanguage.locale, dayOptions);
+const isoDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
-const state = { outages: [], utility: "", period: "today", query: "", selected: null, view: "map", loaded: null, failed: false };
+const state = {
+  outages: [], utility: "", period: "today", query: "", selected: null, view: "map",
+  loaded: null, updatedAt: null, error: null,
+};
 const phone = window.matchMedia("(max-width: 700px)");
 let markers = new Map(); // ID отключения -> маркер
 const markersLayer = L.layerGroup();
 
 const map = L.map("map", { zoomControl: false }).setView([42.8746, 74.6122], 12);
-L.control.zoom({ position: "topright" }).addTo(map);
+const zoomControl = L.control.zoom({ position: "topright", zoomInTitle: t("zoomIn"), zoomOutTitle: t("zoomOut") }).addTo(map);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: "&copy; <a href='https://www.openstreetmap.org/copyright'>OpenStreetMap</a>",
@@ -75,10 +78,10 @@ function timeRange(o) {
     const start = dayLabel(o);
     // В API конец диапазона — полночь после последнего указанного дня.
     const last = o.ends_at ? dayFmt.format(new Date(Date.parse(o.ends_at) - 1)) : start;
-    return (last === start ? start : `${start} – ${last}`) + " · время не указано";
+    return (last === start ? start : `${start} – ${last}`) + " · " + t("noTime");
   }
   const start = timeFmt.format(new Date(o.starts_at));
-  if (!o.ends_at) return `С ${start} · ${dayLabel(o)}`;
+  if (!o.ends_at) return `${t("fromTime", start)} · ${dayLabel(o)}`;
   const end = new Date(o.ends_at);
   if (isoDay(new Date(o.starts_at)) !== isoDay(end)) {
     return `${dayLabel(o)}, ${start} → ${dayFmt.format(end)}, ${timeFmt.format(end)}`;
@@ -88,7 +91,7 @@ function timeRange(o) {
 
 function sourceLink(o) {
   if (!o.source_url || !/^https?:\/\//i.test(o.source_url)) return "";
-  return `<a href="${escapeHtml(o.source_url)}" target="_blank" rel="noopener">Источник ↗</a>`;
+  return `<a href="${escapeHtml(o.source_url)}" target="_blank" rel="noopener">${t("source")} ↗</a>`;
 }
 
 function showError(message) {
@@ -126,7 +129,7 @@ function periodQuery() {
 function matchesQuery(o) {
   const q = state.query.trim().toLowerCase();
   if (!q) return true;
-  return [o.area, o.area_raw, o.reason, UTILITY_NAMES[o.utility]].some((s) => (s ?? "").toLowerCase().includes(q));
+  return [o.area, o.area_raw, o.reason, t(o.utility)].some((s) => (s ?? "").toLowerCase().includes(q));
 }
 
 function visibleOutages() {
@@ -138,7 +141,11 @@ function visibleOutages() {
 
 /* ---------- Отрисовка ---------- */
 
-const PERIOD_PHRASE = { today: "На сегодня", tomorrow: "На завтра", week: "На этой неделе" };
+const periodLabels = {
+  today: { count: "countToday", empty: "emptyToday" },
+  tomorrow: { count: "countTomorrow", empty: "emptyTomorrow" },
+  week: { count: "countWeek", empty: "emptyWeek" },
+};
 
 // жёлтая черта переезжает под выбранный период
 function renderTabs() {
@@ -152,19 +159,20 @@ function renderTabs() {
 function renderStatus() {
   const box = $("side-status");
   const total = state.outages.filter(matchesQuery).length;
-  if (state.failed && !total) {
-    box.innerHTML = "Нет связи с сервером<small>Данные об отключениях не загрузились</small>";
+  if (!total && state.error) {
+    box.innerHTML = `${t("serverOffline")}<small>${t("outagesFailed")}</small>`;
   } else if (!total) {
     box.textContent = emptyText();
   } else {
-    box.innerHTML = `${PERIOD_PHRASE[state.period]} отключений: ${total}<small>Выберите ресурс, чтобы увидеть список</small>`;
+    box.innerHTML = `${t(periodLabels[state.period].count, total)}<small>${t("pickResource")}</small>`;
   }
 }
 
 function emptyText() {
-  if (state.failed && !state.outages.length) return "Нет связи с сервером";
-  if (state.query.trim()) return "Ничего не найдено";
-  return `${PERIOD_PHRASE[state.period]} пока нет данных об отключениях`;
+  if (state.error && !state.outages.length) return t("serverOffline");
+  if (!state.loaded) return t("loading");
+  if (state.query.trim()) return t("noMatches");
+  return t(periodLabels[state.period].empty);
 }
 
 function renderCounts() {
@@ -183,15 +191,15 @@ function mapKey(o) {
 }
 
 function locationTag(o) {
-  if (!mapKey(o)) return '<span class="tag nomap">Нет на карте</span>';
-  return o.precision === "house" ? "" : '<span class="tag nomap">Ориентир</span>';
+  if (!mapKey(o)) return `<span class="tag nomap">${t("notMapped")}</span>`;
+  return o.precision === "house" ? "" : `<span class="tag nomap">${t("approximate")}</span>`;
 }
 
 function itemHtml(o) {
   const mapped = mapKey(o);
   const emergency = o.kind === "emergency";
-  const tags = `<span class="tag ${o.status}">${STATUS_NAMES[o.status]}</span>` +
-    (emergency ? '<span class="tag emergency">Авария</span>' : "") +
+  const tags = `<span class="tag ${o.status}">${t(o.status)}</span>` +
+    (emergency ? `<span class="tag emergency">${t("emergency")}</span>` : "") +
     locationTag(o);
   return `
     <li><button type="button" class="item u-${o.utility}${emergency ? " emergency" : ""}${mapped ? "" : " unmapped"}${state.selected === o.id ? " sel" : ""}" data-id="${o.id}">
@@ -217,8 +225,8 @@ function popupHtml(name, items) {
     <div class="popup-item u-${o.utility}">
       <span class="ico">${SVG[o.utility]}</span>
       <div>
-        <b>${escapeHtml(UTILITY_NAMES[o.utility])}</b>${o.kind === "emergency" ? ' · <span style="color:var(--c-heating)">авария</span>' : ""}
-        · ${escapeHtml(STATUS_NAMES[o.status])}
+        <b>${t(o.utility)}</b>${o.kind === "emergency" ? ` · <span style="color:var(--c-heating)">${t("emergency")}</span>` : ""}
+        · ${t(o.status)}
         ${o.area_raw === name ? "" : `<div>${escapeHtml(o.area_raw)}</div>`}
         ${locationTag(o)}
         <div class="popup-time">${escapeHtml(timeRange(o))}</div>
@@ -278,7 +286,7 @@ function selectOutage(id, { fly = true } = {}) {
     return;
   }
   if (!marker) {
-    toast("Для этого отключения нет точки на карте");
+    toast(t("missingPoint"));
     return;
   }
   if (fly) {
@@ -329,6 +337,7 @@ function render() {
   const outages = visibleOutages();
   renderCounts();
   renderStatus();
+  renderConnection();
   renderList(outages);
   renderMap(outages);
   fitOnce();
@@ -338,9 +347,9 @@ function render() {
 
 function duration(ms) {
   const min = Math.max(1, Math.round(ms / 60000));
-  if (min < 60) return `${min} мин`;
+  if (min < 60) return t("minutes", min);
   const h = Math.round(min / 60);
-  return h >= 48 ? `~${Math.round(h / 24)} дн` : `~${h} ч`;
+  return "~" + (h >= 48 ? t("days", Math.round(h / 24)) : t("hours", h));
 }
 
 function progressInfo(o) {
@@ -348,11 +357,11 @@ function progressInfo(o) {
   const now = Date.now();
   const start = Date.parse(o.starts_at);
   const end = o.ends_at ? Date.parse(o.ends_at) : null;
-  if (o.status === "finished") return { pct: 100, label: "Завершено" };
-  if (o.status === "planned") return { pct: 0, label: `Начнётся через ${duration(start - now)}` };
-  if (!end) return { pct: null, label: "Время восстановления не указано" };
+  if (o.status === "finished") return { pct: 100, label: t("finished") };
+  if (o.status === "planned") return { pct: 0, label: t("beginsIn", duration(start - now)) };
+  if (!end) return { pct: null, label: t("noRestorationTime") };
   const pct = Math.min(100, Math.max(0, ((now - start) / (end - start)) * 100));
-  return { pct, label: `До восстановления · ${duration(end - now)}` };
+  return { pct, label: t("restoresIn", duration(end - now)) };
 }
 
 function sourceHost(url) {
@@ -364,34 +373,34 @@ function sheetHtml(o) {
   const siblings = key ? visibleOutages().filter((x) => mapKey(x) === key) : [];
   const host = o.source_url && /^https?:\/\//i.test(o.source_url) ? sourceHost(o.source_url) : "";
   const p = progressInfo(o);
-  const statusText = { active: "Идёт сейчас", planned: "Скоро", finished: "Завершено" }[o.status];
+  const statusText = t(o.status === "active" ? "activeNow" : o.status);
   const startClock = o.date_only ? "—" : timeFmt.format(new Date(o.starts_at));
   const endBlock = o.ends_at && !o.date_only
-    ? `<b>${timeFmt.format(new Date(o.ends_at))}</b><small>${dayFmt.format(new Date(o.ends_at))}${o.status === "finished" ? "" : ", ожидается"}</small>`
-    : `<b>—</b><small>не указано</small>`;
+    ? `<b>${timeFmt.format(new Date(o.ends_at))}</b><small>${dayFmt.format(new Date(o.ends_at))}${o.status === "finished" ? "" : ", " + t("expected")}</small>`
+    : `<b>—</b><small>${t("notSpecified")}</small>`;
   return `
     <div class="sh-head">
       <div>
-        <div class="sh-kind">${SVG[o.utility]}${escapeHtml(UTILITY_NAMES[o.utility] === "Свет" ? "Электричество" : UTILITY_NAMES[o.utility])}</div>
+        <div class="sh-kind">${SVG[o.utility]}${t(o.utility === "electricity" ? "electricityFull" : o.utility)}</div>
         <span class="sh-status">${statusText}</span>
       </div>
-      <button type="button" class="sh-close" id="sh-close" aria-label="Закрыть">${ICON_X}</button>
+      <button type="button" class="sh-close" id="sh-close" aria-label="${t("close")}">${ICON_X}</button>
     </div>
     <div class="sh-body">
       <div class="sh-title">${escapeHtml(o.area_raw)}</div>
-      <div class="sh-meta"><i></i>${o.kind === "emergency" ? "Авария" : "Плановое"}${host ? " · " + escapeHtml(host) : ""}</div>
+      <div class="sh-meta"><i></i>${t(o.kind === "emergency" ? "emergency" : "plannedKind")}${host ? " · " + escapeHtml(host) : ""}</div>
       ${locationTag(o)}
       ${siblings.length > 1 ? `<div class="sh-others">${siblings.map((x) => `
-        <button type="button" class="u-${x.utility}${x.id === o.id ? " on" : ""}" data-id="${x.id}"><span class="ico">${SVG[x.utility]}</span>${escapeHtml(UTILITY_NAMES[x.utility])}</button>`).join("")}</div>` : ""}
+        <button type="button" class="u-${x.utility}${x.id === o.id ? " on" : ""}" data-id="${x.id}"><span class="ico">${SVG[x.utility]}</span>${t(x.utility)}</button>`).join("")}</div>` : ""}
       ${o.date_only ? "" : `<div class="sh-times">
-        <div class="sh-time"><label>Начало</label><b>${startClock}</b><small>${dayFmt.format(new Date(o.starts_at))}</small></div>
+        <div class="sh-time"><label>${t("start")}</label><b>${startClock}</b><small>${dayFmt.format(new Date(o.starts_at))}</small></div>
         ${ICON_ARROW}
-        <div class="sh-time"><label>Восстановление</label>${endBlock}</div>
+        <div class="sh-time"><label>${t("restoration")}</label>${endBlock}</div>
       </div>`}
       ${p.pct === null ? "" : `<div class="sh-bar"><i style="width:${p.pct}%"></i></div>`}
       <div class="sh-bar-label">${escapeHtml(p.label)}</div>
-      ${o.reason ? `<div class="sh-h">Причина</div><div class="sh-reason">${escapeHtml(o.reason)}</div>` : ""}
-      ${host ? `<a class="sh-src" href="${escapeHtml(o.source_url)}" target="_blank" rel="noopener"><span>Источник: ${escapeHtml(host)}</span>${ICON_EXT}</a>` : ""}
+      ${o.reason ? `<div class="sh-h">${t("reason")}</div><div class="sh-reason">${escapeHtml(o.reason)}</div>` : ""}
+      ${host ? `<a class="sh-src" href="${escapeHtml(o.source_url)}" target="_blank" rel="noopener"><span>${t("source")}: ${escapeHtml(host)}</span>${ICON_EXT}</a>` : ""}
     </div>`;
 }
 
@@ -423,11 +432,19 @@ function panAboveSheet(latlng) {
 function setView(view) {
   state.view = view;
   document.body.classList.toggle("m-list", view === "list");
-  $("view-label").textContent = view === "list" ? "Карта" : "Список";
+  $("view-label").textContent = t(view === "list" ? "map" : "list");
   if (view === "map") map.invalidateSize();
 }
 
 /* ---------- Загрузка ---------- */
+
+function renderConnection() {
+  showError(state.error ? `${t("loadFailed")}: ${state.error}` : "");
+  const updated = $("updated");
+  updated.textContent = t("loading");
+  if (state.error) updated.textContent = t("offline");
+  else if (state.updatedAt) updated.textContent = t("updated", timeFmt.format(state.updatedAt));
+}
 
 let refreshId = 0;
 
@@ -437,30 +454,48 @@ async function refresh() {
   if (state.loaded !== query) {
     state.outages = [];
     state.loaded = null;
-    state.failed = false;
+    state.error = null;
+    state.updatedAt = null;
     closeSheet();
     render();
-    $("side-status").textContent = "Загрузка…";
-    $("updated").textContent = "Загрузка…";
   }
   try {
     const outages = await getJson("/api/outages" + query);
     if (requestId !== refreshId) return;
-    Object.assign(state, { outages, loaded: query, failed: false });
+    Object.assign(state, { outages, loaded: query, error: null, updatedAt: new Date() });
     if (!$("sheet").hidden) {
       const current = outages.find((item) => item.id === state.selected);
       if (current) openSheet(current);
       else closeSheet();
     }
-    showError("");
-    $("updated").textContent = "Обновлено " + timeFmt.format(new Date());
   } catch (e) {
     if (requestId !== refreshId) return;
-    state.failed = true;
-    showError("Не удалось загрузить данные: " + e.message);
-    $("updated").textContent = "Нет связи";
+    state.error = e.message || String(e);
   }
   render();
+}
+
+function updateLanguage() {
+  timeFmt = new Intl.DateTimeFormat(siteLanguage.locale, clockOptions);
+  dayFmt = new Intl.DateTimeFormat(siteLanguage.locale, dayOptions);
+  for (const [selector, label] of [[".leaflet-control-zoom-in", "zoomIn"], [".leaflet-control-zoom-out", "zoomOut"]]) {
+    const control = zoomControl.getContainer().querySelector(selector);
+    control.title = t(label);
+    control.setAttribute("aria-label", t(label));
+  }
+  const selected = state.outages.find(o => o.id === state.selected);
+  const sheetOpen = !$("sheet").hidden;
+  const popupOpen = selected && markers.get(selected.id)?.isPopupOpen();
+  $("toast").hidden = true;
+  $("view-label").textContent = t(state.view === "list" ? "map" : "list");
+  renderTabs();
+  render();
+  if (selected) {
+    state.selected = selected.id;
+    markSelected();
+    if (sheetOpen) openSheet(selected);
+    if (popupOpen) markers.get(selected.id)?.openPopup();
+  }
 }
 
 function init() {
@@ -495,6 +530,7 @@ function init() {
   // при смене ширины перерисовываем маркеры: на телефоне у них нет попапа
   phone.addEventListener("change", () => { closeSheet(); setView("map"); render(); map.invalidateSize(); });
 
+  document.addEventListener("gdesvet:languagechange", updateLanguage);
   renderTabs();
   document.fonts.ready.then(renderTabs);
   window.addEventListener("resize", renderTabs);

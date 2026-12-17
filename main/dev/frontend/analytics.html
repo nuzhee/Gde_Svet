@@ -4,85 +4,93 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#14161A">
-  <title>Аналитика отключений · GdeSvet</title>
+  <title data-i18n="analyticsPageTitle">Аналитика отключений · GdeSvet</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
+  <script src="i18n.js" defer></script>
   <script src="analytics.js" defer></script>
 </head>
 <body class="analytics-page">
   <header class="analytics-header">
-    <a href="./" class="brand-name" aria-label="GdeSvet, карта отключений">gde<span>svet</span></a>
-    <a href="./" class="analytics-link">← К карте</a>
+    <a href="./" class="brand-name" aria-label="GdeSvet, карта отключений" data-i18n-label="homeLabel">gde<span>svet</span></a>
+    <div class="analytics-actions">
+      <a href="./" class="analytics-link" data-i18n="backToMap">← К карте</a>
+      <select class="language-select" id="site-language" aria-label="Язык сайта" data-i18n-label="language">
+        <option value="ru" lang="ru">RU</option>
+        <option value="en" lang="en">EN</option>
+        <option value="ky" lang="ky">KG</option>
+      </select>
+    </div>
   </header>
   <main class="analytics-main">
-    <h1>Аналитика отключений</h1>
+    <h1 data-i18n="analyticsTitle">Аналитика отключений</h1>
     <div class="analytics-filters">
       <fieldset class="analytics-period">
-        <legend>Период</legend>
-        <label><input type="radio" name="analytics-days" value="7" checked><span>7 дней</span></label>
-        <label><input type="radio" name="analytics-days" value="30"><span>30 дней</span></label>
+        <legend data-i18n="period">Период</legend>
+        <label><input type="radio" name="analytics-days" value="7" checked><span data-i18n="sevenDays">7 дней</span></label>
+        <label><input type="radio" name="analytics-days" value="30"><span data-i18n="thirtyDays">30 дней</span></label>
       </fieldset>
-      <label class="analytics-resource">Ресурс
+      <label class="analytics-resource"><span data-i18n="resource">Ресурс</span>
         <select id="analytics-resource">
-          <option value="">Все ресурсы</option>
-          <option value="electricity">Свет</option>
-          <option value="water">Вода</option>
-          <option value="gas">Газ</option>
-          <option value="heating">Отопление</option>
+          <option value="" data-i18n="allServices">Все ресурсы</option>
+          <option value="electricity" data-i18n="electricity">Свет</option>
+          <option value="water" data-i18n="water">Вода</option>
+          <option value="gas" data-i18n="gas">Газ</option>
+          <option value="heating" data-i18n="heating">Отопление</option>
         </select>
       </label>
     </div>
     <div class="analytics-dashboard" aria-busy="true">
       <p id="analytics-message" role="status">Загрузка статистики…</p>
-      <button id="analytics-retry" type="button" hidden>Повторить загрузку</button>
+      <button id="analytics-retry" type="button" hidden data-i18n="retry">Повторить загрузку</button>
       <div id="analytics-result" hidden>
         <p class="analytics-dates" id="analytics-dates"></p>
         <div class="analytics-grid">
           <section class="analytics-card" aria-labelledby="analytics-summary-title">
-            <h2 id="analytics-summary-title">Сводка отключений</h2>
+            <h2 id="analytics-summary-title" data-i18n="summary">Сводка отключений</h2>
             <table class="analytics-table">
-              <thead><tr><th scope="col">Ресурс</th><th scope="col">За период</th><th scope="col">Идут сейчас</th><th scope="col">В планах</th></tr></thead>
+              <thead><tr><th scope="col" data-i18n="resource">Ресурс</th><th scope="col" data-i18n="withinPeriod">За период</th><th scope="col" data-i18n="activeNow">Идут сейчас</th><th scope="col" data-i18n="scheduled">В планах</th></tr></thead>
               <tbody id="analytics-rows">
-                <tr data-resource="electricity"><th scope="row"><span class="resource-dot u-electricity"></span>Свет</th><td></td><td></td><td></td></tr>
-                <tr data-resource="water"><th scope="row"><span class="resource-dot u-water"></span>Вода</th><td></td><td></td><td></td></tr>
-                <tr data-resource="gas"><th scope="row"><span class="resource-dot u-gas"></span>Газ</th><td></td><td></td><td></td></tr>
-                <tr data-resource="heating"><th scope="row"><span class="resource-dot u-heating"></span>Отопление</th><td></td><td></td><td></td></tr>
+                <tr data-resource="electricity"><th scope="row"><span class="resource-dot u-electricity"></span><span data-i18n="electricity">Свет</span></th><td></td><td></td><td></td></tr>
+                <tr data-resource="water"><th scope="row"><span class="resource-dot u-water"></span><span data-i18n="water">Вода</span></th><td></td><td></td><td></td></tr>
+                <tr data-resource="gas"><th scope="row"><span class="resource-dot u-gas"></span><span data-i18n="gas">Газ</span></th><td></td><td></td><td></td></tr>
+                <tr data-resource="heating"><th scope="row"><span class="resource-dot u-heating"></span><span data-i18n="heating">Отопление</span></th><td></td><td></td><td></td></tr>
               </tbody>
             </table>
-            <p class="analytics-note">Текущие и запланированные отключения показаны по всем датам.</p>
+            <p class="analytics-note" data-i18n="allDatesNote">Текущие и запланированные отключения показаны по всем датам.</p>
           </section>
           <section class="analytics-card analytics-duration" aria-labelledby="analytics-duration-title">
-            <h2 id="analytics-duration-title">Средняя длительность</h2>
+            <h2 id="analytics-duration-title" data-i18n="averageDuration">Средняя длительность</h2>
             <p class="analytics-duration-value" id="analytics-duration-value"></p>
             <p class="analytics-note" id="analytics-duration-note"></p>
           </section>
           <section class="analytics-card analytics-daily" aria-labelledby="analytics-daily-title">
-            <h2 id="analytics-daily-title">Отключения по дням</h2>
-            <p class="analytics-note">Каждый столбец показывает, сколько отключений затронули этот день по времени Бишкека.</p>
+            <h2 id="analytics-daily-title" data-i18n="dailyTitle">Отключения по дням</h2>
+            <p class="analytics-note" data-i18n="dailyNote">Каждый столбец показывает, сколько отключений затронули этот день по времени Бишкека.</p>
             <p class="analytics-day-detail" id="analytics-day-detail" aria-hidden="true"></p>
             <div class="analytics-plot">
               <div id="analytics-scale" class="analytics-scale" aria-hidden="true"></div>
-              <div id="analytics-bars" class="analytics-bars" role="group" aria-label="Данные по дням"></div>
+              <div id="analytics-bars" class="analytics-bars" role="group" aria-label="Данные по дням" data-i18n-label="chartLabel"></div>
               <div id="analytics-axis" class="analytics-axis" aria-hidden="true"></div>
             </div>
-            <ul id="analytics-legend" class="analytics-legend" aria-label="Цвета ресурсов"></ul>
+            <ul id="analytics-legend" class="analytics-legend" aria-label="Цвета ресурсов" data-i18n-label="legendLabel"></ul>
           </section>
           <section class="analytics-card" aria-labelledby="analytics-resources-title">
-            <h2 id="analytics-resources-title">Отключения по ресурсам</h2>
+            <h2 id="analytics-resources-title" data-i18n="byService">Отключения по ресурсам</h2>
             <ul id="analytics-resources" class="analytics-bars-list"></ul>
           </section>
           <section class="analytics-card" aria-labelledby="analytics-areas-title">
-            <h2 id="analytics-areas-title">Топ-5 районов и жилмассивов</h2>
-            <p class="analytics-note">В рейтинг входят отключения, для которых удалось определить район.</p>
+            <h2 id="analytics-areas-title" data-i18n="topAreas">Топ-5 районов и жилмассивов</h2>
+            <p class="analytics-note" data-i18n="topAreasNote">В рейтинг входят отключения, для которых удалось определить район.</p>
             <ol id="analytics-areas" class="analytics-bars-list"></ol>
-            <p class="analytics-note" id="analytics-areas-empty" hidden>За этот период нет отключений с определённым районом.</p>
+            <p class="analytics-note" id="analytics-areas-empty" hidden data-i18n="noAreas">За этот период нет отключений с определённым районом.</p>
           </section>
         </div>
       </div>
     </div>
-    <footer class="analytics-source">Статистика по объявлениям НЭСК, мэрии Бишкека и Газпрома</footer>
+    <footer class="analytics-source" data-i18n="analyticsSource">Статистика по объявлениям НЭСК, мэрии Бишкека и Газпрома</footer>
   </main>
 </body>
 </html>

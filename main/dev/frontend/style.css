@@ -44,6 +44,21 @@ h1 { margin: 0; }
 .side { background: var(--ink); color: #f3f0e6; padding: 22px 18px 18px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .brand-identity { display: flex; align-items: center; gap: 10px; }
+.language-select {
+  height: 34px;
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid #62626d;
+  border-radius: 10px;
+  background: var(--ink-2);
+  color: #fff;
+  font: 700 12px var(--f-body);
+}
+.brand .language-select { margin-left: auto; }
+.brand .language-select + .btn-notify-top { margin-left: 0; }
+html:not([lang="ru"]) .list-head .kg { display: none; }
+.list-head h1 b { font-weight: inherit; }
+.analytics-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .brand-mark { width: 30px; height: 34px; border: 0; background: var(--gold); clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%); padding-bottom: 5px; }
 .brand-name { font-family: var(--f-display); font-weight: 800; font-size: 25px; line-height: 1; letter-spacing: .02em; text-transform: lowercase; }
 .brand-name span { color: var(--gold); }
@@ -370,4 +385,10 @@ h1 { margin: 0; }
   .analytics-table th, .analytics-table td { padding: 10px 4px; }
   .analytics-table thead th, .analytics-table tbody th { font-size: 11px; }
   .resource-dot { width: 8px; height: 8px; margin-right: 4px; }
+}
+
+@media (max-width: 390px) {
+  html:not([lang="ru"]) .resources { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html:not([lang="ru"]) .resources button { justify-content: center; }
+  html:not([lang="ru"]) .resources .ico { display: none; }
 }

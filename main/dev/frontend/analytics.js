@@ -17,14 +17,22 @@ const resourcesList = document.getElementById("analytics-resources");
 const areasList = document.getElementById("analytics-areas");
 const areasEmpty = document.getElementById("analytics-areas-empty");
 
-const utilities = new Map(rows.map(row => [row.dataset.resource, row.cells[0].textContent.trim()]));
-const dateFormat = new Intl.DateTimeFormat("ru-RU", {
-  day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
-});
-const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
-const axisDate = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", timeZone: "UTC" });
-const numbers = new Intl.NumberFormat("ru-RU");
+const { t } = siteLanguage;
+const utilities = rows.map(row => row.dataset.resource);
 const areaOrder = new Intl.Collator("ru-RU");
+let dateFormat, shortDate, axisDate, numbers;
+
+function localizeFormats() {
+  const locale = siteLanguage.locale;
+  dateFormat = new Intl.DateTimeFormat(locale, {
+    day: "numeric", month: "long", year: "numeric", timeZone: "UTC",
+  });
+  shortDate = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" });
+  axisDate = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" });
+  numbers = new Intl.NumberFormat(locale);
+}
+
+localizeFormats();
 
 let data = null;
 let latestRequest = 0;
@@ -48,18 +56,17 @@ function renderDuration(selected) {
     seconds += data.durations[utility].total_seconds;
   }
   if (!count) {
-    durationValue.textContent = "Нет данных";
-    durationNote.textContent = "Среднее появится, когда в объявлениях будут указаны время начала и окончания.";
+    durationValue.textContent = t("noData");
+    durationNote.textContent = t("durationNote");
     return;
   }
   const average = seconds / count;
   const minutes = Math.round(average / 60);
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
-  let label = `${remainder} мин`;
-  if (hours) label = remainder ? `${numbers.format(hours)} ч ${label}` : `${numbers.format(hours)} ч`;
-  durationValue.textContent = average < 60 ? "< 1 мин" : label;
-  durationNote.textContent = `Записей с указанным временем начала и окончания: ${numbers.format(count)}.`;
+  const label = [hours && t("hours", numbers.format(hours)), remainder && t("minutes", remainder)].filter(Boolean).join(" ");
+  durationValue.textContent = average < 60 ? "< " + t("minutes", 1) : label;
+  durationNote.textContent = t("durationCount", numbers.format(count));
 }
 
 function renderDaily(selected) {
@@ -91,12 +98,12 @@ function renderDaily(selected) {
       const segment = element("span", `analytics-segment u-${utility}`);
       segment.style.height = `${count / max * 100}%`;
       button.append(segment);
-      breakdown.push(`${utilities.get(utility)} ${numbers.format(count)}`);
+      breakdown.push(`${t(utility)} ${numbers.format(count)}`);
     }
     const total = numbers.format(totals[index]);
     const dateLabel = shortDate.format(date);
     const detail = breakdown.length > 1 ? `${total} (${breakdown.join(", ")})` : total;
-    button.setAttribute("aria-label", `${dateLabel}. Отключений: ${detail}`);
+    button.setAttribute("aria-label", `${dateLabel}. ${t("dayCount", detail)}`);
 
     function highlight() {
       highlighted?.classList.remove("is-highlighted");
@@ -122,7 +129,7 @@ function renderDaily(selected) {
   highlights[lastWithOutages === -1 ? days.length - 1 : lastWithOutages]();
   legend.replaceChildren(...selected.map(utility => {
     const item = element("li");
-    item.append(element("span", `resource-dot u-${utility}`), utilities.get(utility));
+    item.append(element("span", `resource-dot u-${utility}`), t(utility));
     return item;
   }));
 }
@@ -145,7 +152,7 @@ function renderBarList(list, entries) {
 
 function render() {
   if (!data) return;
-  const selected = resource.value ? [resource.value] : Array.from(utilities.keys());
+  const selected = resource.value ? [resource.value] : utilities;
   dates.textContent = dateFormat.formatRange(new Date(data.from_date), new Date(data.to_date));
   let total = 0;
   for (const row of rows) {
@@ -157,12 +164,12 @@ function render() {
     row.cells[3].textContent = numbers.format(counts.planned);
     if (!row.hidden) total += counts.total;
   }
-  message.textContent = total === 0 ? "За этот период нет опубликованных отключений." : "";
+  message.textContent = total === 0 ? t("noOutagesInPeriod") : "";
   message.hidden = total > 0;
 
   renderDuration(selected);
   renderDaily(selected);
-  renderBarList(resourcesList, selected.map(utility => [utilities.get(utility), data.resources[utility].total, utility]));
+  renderBarList(resourcesList, selected.map(utility => [t(utility), data.resources[utility].total, utility]));
   const ranked = Object.entries(data.areas)
     .map(([area, counts]) => [area, totalFor(counts, selected)])
     .filter(([, count]) => count > 0)
@@ -180,7 +187,7 @@ async function refresh() {
   dashboard.setAttribute("aria-busy", "true");
   result.hidden = true;
   retry.hidden = true;
-  message.textContent = "Загрузка статистики…";
+  message.textContent = t("loadingStats");
   message.hidden = false;
   try {
     const response = await fetch(`/api/analytics?days=${days}`);
@@ -193,12 +200,18 @@ async function refresh() {
     if (request !== latestRequest) return;
     data = null;
     message.hidden = false;
-    message.textContent = "Не удалось загрузить статистику.";
+    message.textContent = t("statsFailed");
     retry.hidden = false;
   } finally {
     if (request === latestRequest) dashboard.setAttribute("aria-busy", "false");
   }
 }
+
+document.addEventListener("gdesvet:languagechange", () => {
+  localizeFormats();
+  if (data) render();
+  else message.textContent = t(retry.hidden ? "loadingStats" : "statsFailed");
+});
 
 period.addEventListener("change", refresh);
 resource.addEventListener("change", render);
