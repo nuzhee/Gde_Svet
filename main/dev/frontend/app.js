@@ -4,6 +4,15 @@ const UTILITY_NAMES = { electricity: "Свет", water: "Вода", heating: "О
 const STATUS_NAMES = { planned: "Скоро", active: "Идёт", finished: "Завершено" };
 const REFRESH_MS = 5 * 60 * 1000;
 const TZ = "Asia/Bishkek";
+const ZONE_SIZE_M = 400; // сторона квадрата зоны отключения, в метрах
+const ZONE_STYLE = {
+  color: "#e5322d",    // рамка
+  weight: 1.5,
+  opacity: 0.7,
+  fillColor: "#ff4d4d", // заливка
+  fillOpacity: 0.35,
+  interactive: false,   // зона не перехватывает клики, клик идёт в пин
+};
 
 // Иконки рисуем в 24x24 и красим через currentColor
 const SVG = {
@@ -234,6 +243,7 @@ function renderMap(outages) {
     // главным показываем идущее отключение, иначе первое по времени
     const main = items.find((o) => o.status === "active") ?? items[0];
     const { lat, lon, area_raw: name } = main;
+    L.rectangle(L.latLng(lat, lon).toBounds(ZONE_SIZE_M), ZONE_STYLE).addTo(markersLayer);
     const emergency = main.kind === "emergency";
     const approximate = main.precision !== "house" ? " approximate" : "";
     const badge = items.length > 1 ? `<span class="n">${items.length}</span>` : "";
