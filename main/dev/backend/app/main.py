@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import secrets
+from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import date as date_type
 from datetime import datetime, time, timedelta, timezone
@@ -22,6 +23,8 @@ from .config import ADMIN_TOKEN, COLLECT_INTERVAL_MIN, FRONTEND_DIR, LLM_API_KEY
 from .db import SessionLocal, get_db, init_db
 from .models import Announcement, BotOutageSeen, BotSubscription, Outage
 from .schemas import (
+    AnalyticsDay,
+    AnalyticsDuration,
     AnalyticsOut,
     AnnouncementIn,
     AnnouncementOut,
@@ -201,6 +204,9 @@ def get_analytics(
     period_start = datetime.combine(first_day, time.min, tzinfo=TZ).astimezone(timezone.utc)
     period_end = period_start + timedelta(days=days)
     counts = {utility: OutageCounts() for utility in UTILITIES}
+    daily = [AnalyticsDay(date=(first_day + timedelta(days=i)).isoformat()) for i in range(days)]
+    area_counts: dict[str, dict[Utility, int]] = defaultdict(dict)
+    durations = {utility: AnalyticsDuration() for utility in UTILITIES}
     rows = db.execute(
         select(Outage, Announcement.source).join(Outage.announcement).where(
             Announcement.source.in_(("nesk", "bishkek", "gazprom")),
@@ -209,25 +215,51 @@ def get_analytics(
             | (Outage.ends_at.is_(None) & (Outage.starts_at > period_start - timedelta(hours=OPEN_ENDED_HOURS))),
         )
     )
-    seen = set()
+    events = defaultdict(list)
     for outage, source in rows:
-        start = _as_utc(outage.starts_at)
-        end = effective_end(outage)
-        if source != "nesk":
-            # Разбор новости сохраняет отдельную запись на каждый адрес.
-            event = (outage.announcement_id, outage.utility, outage.kind, start, end, outage.reason)
-            if event in seen:
-                continue
-            seen.add(event)
-        resource = counts[outage.utility]
-        if start < period_end and end > period_start:
-            resource.total += 1
+        # В графиках НЭСК каждая строка самостоятельна, у новостей может быть несколько адресов.
+        event = outage.id if source == "nesk" else (
+            outage.announcement_id, outage.utility, outage.kind,
+            _as_utc(outage.starts_at), effective_end(outage), outage.reason,
+        )
+        events[event].append(outage)
+
+    for locations in events.values():
+        outage = locations[0]
+        utility = outage.utility
+        resource = counts[utility]
         status = status_of(outage, now)
         if status == "active":
             resource.active += 1
         elif status == "planned":
             resource.planned += 1
-    return AnalyticsOut(from_date=first_day.isoformat(), to_date=now.date().isoformat(), resources=counts)
+
+        start = _as_utc(outage.starts_at)
+        end = effective_end(outage)
+        if start >= period_end or end <= period_start or end <= start:
+            continue
+        resource.total += 1
+
+        first_index = max(0, (start - period_start).days)
+        last_index = min(days - 1, (end - period_start - timedelta.resolution).days)
+        for index in range(first_index, last_index + 1):
+            day_counts = daily[index].resources
+            day_counts[utility] = day_counts.get(utility, 0) + 1
+
+        event_areas = {location.area or areas.find_location(location.area_raw) for location in locations}
+        for area in event_areas - {None}:
+            per_utility = area_counts[area]
+            per_utility[utility] = per_utility.get(utility, 0) + 1
+
+        if any(location.ends_at is not None and not location.date_only for location in locations):
+            duration = durations[utility]
+            duration.count += 1
+            duration.total_seconds += (end - start).total_seconds()
+
+    return AnalyticsOut(
+        from_date=first_day.isoformat(), to_date=now.date().isoformat(), resources=counts,
+        daily=daily, areas=area_counts, durations=durations,
+    )
 
 
 @app.post("/api/collect", response_model=CollectResult, dependencies=[Depends(require_admin)])

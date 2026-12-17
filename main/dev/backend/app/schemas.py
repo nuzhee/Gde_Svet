@@ -67,10 +67,23 @@ class OutageCounts(BaseModel):
     planned: int = 0
 
 
+class AnalyticsDay(BaseModel):
+    date: str
+    resources: dict[Utility, int] = Field(default_factory=dict)
+
+
+class AnalyticsDuration(BaseModel):
+    count: int = 0
+    total_seconds: float = 0
+
+
 class AnalyticsOut(BaseModel):
     from_date: str
     to_date: str
     resources: dict[Utility, OutageCounts]
+    daily: list[AnalyticsDay]
+    areas: dict[str, dict[Utility, int]]
+    durations: dict[Utility, AnalyticsDuration]
 
 
 class AnnouncementIn(BaseModel):
