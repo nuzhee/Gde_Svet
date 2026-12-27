@@ -32,11 +32,12 @@ let dayFmt = new Intl.DateTimeFormat(siteLanguage.locale, dayOptions);
 const isoDayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 
 const state = {
-  outages: [], utility: "", period: "today", query: "", selected: null, view: "map",
+  outages: [], utility: "", period: "today", query: "", selected: null, selectedPoint: null, view: "map",
   loaded: null, updatedAt: null, error: null,
 };
 const phone = window.matchMedia("(max-width: 700px)");
 let markers = new Map(); // ID отключения -> маркер
+let pointMarkers = new Map(); // координаты -> маркер
 const markersLayer = L.layerGroup();
 
 const map = L.map("map", { zoomControl: false }).setView([42.8746, 74.6122], 12);
@@ -129,7 +130,8 @@ function periodQuery() {
 function matchesQuery(o) {
   const q = state.query.trim().toLowerCase();
   if (!q) return true;
-  return [o.area, o.area_raw, o.reason, t(o.utility)].some((s) => (s ?? "").toLowerCase().includes(q));
+  return [o.area, o.area_raw, o.reason, t(o.utility), ...mapPoints(o).map(p => p.name)]
+    .some((s) => (s ?? "").toLowerCase().includes(q));
 }
 
 function visibleOutages() {
@@ -190,13 +192,21 @@ function mapKey(o) {
     : null;
 }
 
-function locationTag(o) {
-  if (!mapKey(o)) return `<span class="tag nomap">${t("notMapped")}</span>`;
-  return o.precision === "house" ? "" : `<span class="tag nomap">${t("approximate")}</span>`;
+function mapPoints(o) {
+  const points = Array.isArray(o.map_points) ? o.map_points.filter(p => p && mapKey(p)) : [];
+  // API до обновления и старые записи по-прежнему поддерживаются.
+  if (!points.length && mapKey(o)) points.push({ lat: o.lat, lon: o.lon, precision: o.precision, name: o.area_raw });
+  return [...new Map(points.map(p => [mapKey(p), p])).values()];
+}
+
+function locationTag(o, point = null) {
+  const points = point ? [point] : mapPoints(o);
+  if (!points.length) return `<span class="tag nomap">${t("notMapped")}</span>`;
+  return points.every(p => p.precision === "house") ? "" : `<span class="tag nomap">${t("approximate")}</span>`;
 }
 
 function itemHtml(o) {
-  const mapped = mapKey(o);
+  const mapped = mapPoints(o).length;
   const emergency = o.kind === "emergency";
   const tags = `<span class="tag ${o.status}">${t(o.status)}</span>` +
     (emergency ? `<span class="tag emergency">${t("emergency")}</span>` : "") +
@@ -220,7 +230,7 @@ function renderList(outages) {
   document.querySelector(".list-end").hidden = !outages.length;
 }
 
-function popupHtml(name, items) {
+function popupHtml(name, items, point) {
   const rows = items.map((o) => `
     <div class="popup-item u-${o.utility}">
       <span class="ico">${SVG[o.utility]}</span>
@@ -228,7 +238,7 @@ function popupHtml(name, items) {
         <b>${t(o.utility)}</b>${o.kind === "emergency" ? ` · <span style="color:var(--c-heating)">${t("emergency")}</span>` : ""}
         · ${t(o.status)}
         ${o.area_raw === name ? "" : `<div>${escapeHtml(o.area_raw)}</div>`}
-        ${locationTag(o)}
+        ${locationTag(o, point)}
         <div class="popup-time">${escapeHtml(timeRange(o))}</div>
         ${o.reason ? `<div class="popup-reason">${escapeHtml(o.reason)}</div>` : ""}
         ${sourceLink(o)}
@@ -240,20 +250,26 @@ function popupHtml(name, items) {
 function renderMap(outages) {
   markersLayer.clearLayers();
   markers = new Map();
+  pointMarkers = new Map();
   const byPoint = new Map();
   for (const o of outages) {
-    const key = mapKey(o);
-    if (!key) continue;
-    if (!byPoint.has(key)) byPoint.set(key, []);
-    byPoint.get(key).push(o);
+    for (const point of mapPoints(o)) {
+      const key = mapKey(point);
+      if (!byPoint.has(key)) byPoint.set(key, []);
+      byPoint.get(key).push({ outage: o, point });
+    }
   }
-  for (const items of byPoint.values()) {
+  for (const [key, entries] of byPoint) {
     // главным показываем идущее отключение, иначе первое по времени
-    const main = items.find((o) => o.status === "active") ?? items[0];
-    const { lat, lon, area_raw: name } = main;
+    const entry = entries.find(({ outage }) => outage.status === "active") ?? entries[0];
+    const main = entry.outage;
+    const point = entry.point;
+    const items = entries.map(e => e.outage);
+    const { lat, lon } = point;
+    const name = point.name || main.area_raw;
     L.rectangle(L.latLng(lat, lon).toBounds(ZONE_SIZE_M), ZONE_STYLE).addTo(markersLayer);
     const emergency = main.kind === "emergency";
-    const approximate = main.precision !== "house" ? " approximate" : "";
+    const approximate = point.precision !== "house" ? " approximate" : "";
     const badge = items.length > 1 ? `<span class="n">${items.length}</span>` : "";
     const icon = L.divIcon({
       className: "pin-wrap", iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -18],
@@ -261,12 +277,16 @@ function renderMap(outages) {
     });
     const marker = L.marker([lat, lon], { icon });
     if (!phone.matches) {
-      marker.bindPopup(popupHtml(name, items), { closeButton: false, autoPanPaddingTopLeft: [listWidth() + 30, 20] });
-      marker.on("popupclose", () => { if (items.some((o) => o.id === state.selected)) { state.selected = null; markSelected(); } });
+      marker.bindPopup(popupHtml(name, items, point), { closeButton: false, autoPanPaddingTopLeft: [listWidth() + 30, 20] });
+      marker.on("popupclose", () => { if (state.selectedPoint === key && items.some((o) => o.id === state.selected)) { state.selected = null; state.selectedPoint = null; markSelected(); } });
     }
-    marker.on("click", () => selectOutage(main.id, { fly: false }));
+    marker.on("click", () => selectOutage(main.id, { fly: false, pointKey: key }));
     marker.addTo(markersLayer);
-    for (const item of items) markers.set(item.id, marker);
+    pointMarkers.set(key, marker);
+  }
+  for (const o of outages) {
+    const first = mapPoints(o)[0];
+    if (first) markers.set(o.id, pointMarkers.get(mapKey(first)));
   }
 }
 
@@ -274,12 +294,15 @@ function markSelected() {
   document.querySelectorAll("#list .item").forEach((el) => el.classList.toggle("sel", Number(el.dataset.id) === state.selected));
 }
 
-function selectOutage(id, { fly = true } = {}) {
+function selectOutage(id, { fly = true, pointKey = null } = {}) {
   const o = state.outages.find((x) => x.id === id);
   if (!o) return;
   state.selected = id;
+  const points = mapPoints(o);
+  const point = points.find(p => mapKey(p) === pointKey) ?? points[0];
+  state.selectedPoint = point ? mapKey(point) : null;
   markSelected();
-  const marker = markers.get(o.id);
+  const marker = pointMarkers.get(state.selectedPoint);
   if (phone.matches) {
     openSheet(o);
     if (marker && state.view === "map") panAboveSheet(marker.getLatLng());
@@ -306,9 +329,9 @@ let fitted = false;
 
 // при первой загрузке показываем все отключения, а не весь город
 function fitOnce() {
-  if (fitted || !markers.size) return;
+  if (fitted || !pointMarkers.size) return;
   fitted = true;
-  const pts = [...markers.values()].map((m) => m.getLatLng());
+  const pts = [...pointMarkers.values()].map((m) => m.getLatLng());
   map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [50, 60], paddingBottomRight: [50, 90], maxZoom: 14 });
 }
 
@@ -318,14 +341,15 @@ function listWidth() {
 }
 
 function focusMarkers() {
-  if (phone.matches || !markers.size) return;
-  const pts = [...markers.values()].map((m) => m.getLatLng());
+  if (phone.matches || !pointMarkers.size) return;
+  const pts = [...pointMarkers.values()].map((m) => m.getLatLng());
   map.fitBounds(L.latLngBounds(pts), { paddingTopLeft: [listWidth() + 40, 60], paddingBottomRight: [40, 60], maxZoom: 14 });
 }
 
 function selectUtility(utility) {
   state.utility = utility;
   state.selected = null;
+  state.selectedPoint = null;
   map.closePopup();
   render();
   if (utility) focusMarkers();
@@ -369,8 +393,10 @@ function sourceHost(url) {
 }
 
 function sheetHtml(o) {
-  const key = mapKey(o);
-  const siblings = key ? visibleOutages().filter((x) => mapKey(x) === key) : [];
+  const points = mapPoints(o);
+  const point = points.find(p => mapKey(p) === state.selectedPoint) ?? points[0];
+  const key = point ? mapKey(point) : null;
+  const siblings = key ? visibleOutages().filter(x => mapPoints(x).some(p => mapKey(p) === key)) : [];
   const host = o.source_url && /^https?:\/\//i.test(o.source_url) ? sourceHost(o.source_url) : "";
   const p = progressInfo(o);
   const statusText = t(o.status === "active" ? "activeNow" : o.status);
@@ -387,9 +413,10 @@ function sheetHtml(o) {
       <button type="button" class="sh-close" id="sh-close" aria-label="${t("close")}">${ICON_X}</button>
     </div>
     <div class="sh-body">
-      <div class="sh-title">${escapeHtml(o.area_raw)}</div>
+      <div class="sh-title">${escapeHtml(point?.name || o.area_raw)}</div>
+      ${point?.name && point.name !== o.area_raw ? `<div>${escapeHtml(o.area_raw)}</div>` : ""}
       <div class="sh-meta"><i></i>${t(o.kind === "emergency" ? "emergency" : "plannedKind")}${host ? " · " + escapeHtml(host) : ""}</div>
-      ${locationTag(o)}
+      ${locationTag(o, point)}
       ${siblings.length > 1 ? `<div class="sh-others">${siblings.map((x) => `
         <button type="button" class="u-${x.utility}${x.id === o.id ? " on" : ""}" data-id="${x.id}"><span class="ico">${SVG[x.utility]}</span>${t(x.utility)}</button>`).join("")}</div>` : ""}
       ${o.date_only ? "" : `<div class="sh-times">
@@ -417,6 +444,7 @@ function closeSheet() {
   $("sheet").hidden = true;
   $("scrim").hidden = true;
   state.selected = null;
+  state.selectedPoint = null;
   markSelected();
 }
 
@@ -485,16 +513,18 @@ function updateLanguage() {
   }
   const selected = state.outages.find(o => o.id === state.selected);
   const sheetOpen = !$("sheet").hidden;
-  const popupOpen = selected && markers.get(selected.id)?.isPopupOpen();
+  const selectedPoint = state.selectedPoint;
+  const popupOpen = selected && pointMarkers.get(selectedPoint)?.isPopupOpen();
   $("toast").hidden = true;
   $("view-label").textContent = t(state.view === "list" ? "map" : "list");
   renderTabs();
   render();
   if (selected) {
     state.selected = selected.id;
+    state.selectedPoint = selectedPoint;
     markSelected();
     if (sheetOpen) openSheet(selected);
-    if (popupOpen) markers.get(selected.id)?.openPopup();
+    if (popupOpen) (pointMarkers.get(selectedPoint) ?? markers.get(selected.id))?.openPopup();
   }
 }
 
@@ -525,7 +555,7 @@ function init() {
   $("sheet").addEventListener("click", (e) => {
     if (e.target.closest("#sh-close")) return closeSheet();
     const other = e.target.closest(".sh-others button");
-    if (other) selectOutage(Number(other.dataset.id), { fly: false });
+    if (other) selectOutage(Number(other.dataset.id), { fly: false, pointKey: state.selectedPoint });
   });
   // при смене ширины перерисовываем маркеры: на телефоне у них нет попапа
   phone.addEventListener("change", () => { closeSheet(); setView("map"); render(); map.invalidateSize(); });

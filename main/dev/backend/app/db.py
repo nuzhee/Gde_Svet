@@ -26,6 +26,10 @@ def init_db() -> None:
             "lat": "DOUBLE PRECISION",
             "lon": "DOUBLE PRECISION",
             "precision": "VARCHAR(8)",
+            "map_points": "JSON",
+            "geocode_address": "TEXT",
+            "geocode_pending": "BOOLEAN NOT NULL DEFAULT TRUE",
+            "geocode_checked_at": "TIMESTAMP WITH TIME ZONE" if postgres else "DATETIME",
         }
         for name, definition in columns.items():
             if name not in existing:

@@ -1,7 +1,7 @@
 """Таблицы SQLAlchemy: сырые объявления и отключения."""
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, Text, false
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -41,6 +41,10 @@ class Outage(Base):
     lat: Mapped[float | None]
     lon: Mapped[float | None]
     precision: Mapped[Precision | None] = mapped_column(String(8))
+    map_points: Mapped[list[dict] | None] = mapped_column(JSON(none_as_null=True))
+    geocode_address: Mapped[str | None] = mapped_column(Text)
+    geocode_pending: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    geocode_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     date_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())

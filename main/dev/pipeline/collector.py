@@ -30,6 +30,7 @@ from .sources import SOURCES, fetch_notice, fetch_source, make_client
 log = logging.getLogger(__name__)
 
 BATCH_SIZE = 20
+GEOCODE_RETRY_MIN = 15
 
 # Ручной и фоновый сбор используют общую блокировку.
 pipeline_lock = asyncio.Lock()
@@ -109,7 +110,7 @@ def save_schedule(db: Session, url: str, events: list[dict], geocoder: Geocoder 
             existing = matches.popleft()
             existing.area = outage.area
             outage = existing
-        if outage.lat is None:
+        if outage.geocode_checked_at is None or outage.geocode_pending:
             geocoder.apply(db, outage, row["location"])
         updated.append(outage)
     ann.outages = updated
@@ -268,23 +269,38 @@ def run_pipeline(retry_errors: bool = False) -> CollectResult:
     return CollectResult(collected=collected, processed=ok, errors=errors)
 
 
+def _retry_address(outage: Outage) -> str:
+    if outage.geocode_address:
+        return outage.geocode_address
+    # Старые графики могут хранить в area_raw только первые 256 символов.
+    if outage.announcement.source == "nesk":
+        try:
+            raw = json.loads(outage.announcement.raw_text)
+            if isinstance(raw, list):
+                matches = {row["location"] for row in raw if isinstance(row, dict)
+                           and isinstance(row.get("location"), str) and row["location"][:256] == outage.area_raw}
+                if len(matches) == 1:
+                    return matches.pop()
+        except (TypeError, ValueError):
+            pass
+    return outage.area_raw
+
+
 def geocode_missing_outages(db: Session) -> None:
     now = datetime.now(timezone.utc)
     recent = now - timedelta(hours=OPEN_ENDED_HOURS)
     query = select(Outage).where(
-        or_(
-            Outage.announcement.has(Announcement.source == "nesk"),
-            Outage.area_raw.startswith("В границах "),
-            Outage.area_raw.startswith("в границах "),
-        ),
-        or_(Outage.lat.is_(None), Outage.lon.is_(None)),
+        Outage.geocode_pending.is_(True),
+        or_(Outage.geocode_checked_at.is_(None),
+            Outage.geocode_checked_at <= now - timedelta(minutes=GEOCODE_RETRY_MIN)),
         or_(Outage.ends_at > now, Outage.ends_at.is_(None) & (Outage.starts_at > recent)),
-    ).order_by(Outage.starts_at, Outage.id).limit(BATCH_SIZE)
+    ).order_by(Outage.geocode_checked_at.asc().nulls_first(), Outage.starts_at, Outage.id).limit(BATCH_SIZE)
     geocoder = Geocoder()
     for outage in db.scalars(query).all():
-        geocoder.apply(db, outage)
-        if outage.lat is not None and outage.lon is not None:
-            log.info("Найдена точка для отключения %s (%s)", outage.id, outage.utility)
+        count = len(outage.map_points or [])
+        geocoder.apply(db, outage, _retry_address(outage))
+        if len(outage.map_points or []) > count:
+            log.info("Найдены точки для отключения %s (%s): %s", outage.id, outage.utility, len(outage.map_points))
     db.commit()
 
 

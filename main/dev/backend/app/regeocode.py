@@ -10,6 +10,7 @@ from .db import SessionLocal, init_db
 from .geocoder import Geocoder
 from .main import status_of
 from .models import GeocodeCache, Outage
+from pipeline.collector import _retry_address
 
 
 def regeocode(*, dry_run: bool = False) -> None:
@@ -35,8 +36,8 @@ def regeocode(*, dry_run: bool = False) -> None:
         for outage in outages:
             if status_of(outage, now) == "finished":
                 continue
-            if outage.lat is None or outage.lon is None:
-                geocoder.apply(db, outage)
+            if outage.geocode_pending or outage.geocode_checked_at is None:
+                geocoder.apply(db, outage, _retry_address(outage))
             if outage.precision and outage.lat is not None and outage.lon is not None:
                 counts[outage.precision] += 1
             else:

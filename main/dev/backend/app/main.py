@@ -107,6 +107,7 @@ def to_out(o: Outage, now: datetime) -> OutageOut:
         lat=o.lat,
         lon=o.lon,
         precision=o.precision,
+        map_points=o.map_points or [],
         starts_at=_as_utc(o.starts_at).astimezone(TZ),
         ends_at=_as_utc(o.ends_at).astimezone(TZ) if o.ends_at else None,
         date_only=o.date_only,

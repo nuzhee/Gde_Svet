@@ -29,14 +29,18 @@ WEST, SOUTH, EAST, NORTH = 74.35, 42.70, 74.85, 43.05
 SEARCH_PARAMS = {
     "format": "json", "results": 1, "ll": "74.5900,42.8746", "spn": "0.6,0.6", "lang": "ru_RU",
 }
-STREET = re.compile(r"(?:^|\s)(?:ул(?:ица)?|пр(?:оспект|-т)?|бульвар|пер(?:еулок)?)(?:\.\s*|\s+|$)", re.I)
+STREET = re.compile(r"(?:^|\s)(?:ул(?:иц[аы]?)?|пр(?:оспект|-т)?|бул(?:ьвар)?|пер(?:еулок)?)(?:\.\s*|\s+|$)", re.I)
 VILLAGE = re.compile(r"^с(?:ело)?(?:\.\s*|\s+)", re.I)
 NEIGHBORHOOD = re.compile(r"^(?:ж/м|жилмассив|мкр\.?|микрорайон)\s+", re.I)
 STREET_LIST = re.compile(r"^ул(?:ица|ицы)?(?:\.\s*|\s+)", re.I)
 ZONE_PREFIX = re.compile(r"^в\s+границах(?:\s+улиц)?\b\s*:?\s*", re.I)
 INTRO = re.compile(r"^отрезки\b\s*:?\s*", re.I)
 HOUSE_TOKEN = r"\d+[а-яa-z]?(?:/\d+[а-яa-z]?)?"
-HOUSE = re.compile(rf"(?:(?:д(?:ом)?\.?\s*|№\s*)?({HOUSE_TOKEN}))", re.I)
+HOUSE = re.compile(rf"(?:(?:(?:ж/д|ж\.\s*д\.?|д(?:ом)?\.?|жилой дом)\s*№?\s*|№\s*)?({HOUSE_TOKEN}))", re.I)
+STREET_GROUP = re.compile(r"^(?:ул(?:иц[аы]?)?)(?:\.\s*|\s+)", re.I)
+LIST_PREFIX = re.compile(r"\b(?:улицы|улиц)\b", re.I)
+NOT_STREET = re.compile(r"^(?:сш|школа|детсад|детский сад|ТП|КТП|кв|дом|д|ж/д|ж\.д|с/т)(?:\s|\.|№|$)|^№", re.I)
+PRECISION_RANK = {"area": 0, "street": 1, "house": 2}
 AREA_TYPES = {"district", "locality"}
 VILLAGE_ALIASES = {
     "аламедин": ("Бишкек", "Аламудун"),
@@ -103,7 +107,8 @@ def _targets(raw: str, area: str | None) -> list[Target]:
     parts = [part.strip() for part in re.split(r"[,;]", text) if part.strip()]
     villages = [VILLAGE.sub("", part) for part in parts if VILLAGE.match(part) and not STREET.search(part)]
     neighborhoods = [part for part in parts if NEIGHBORHOOD.match(part) and not STREET.search(part)]
-    known = {match for part in parts if (match := areas.find(part))}
+    known = {match for part in parts if not HOUSE.fullmatch(part) and not STREET.search(part)
+             and (match := areas.find(part))}
     village = villages[0] if len(villages) == 1 else ""
     locality = f"село {village}" if village else "Бишкек"
     region = "Чуйская область" if village else ""
@@ -113,7 +118,7 @@ def _targets(raw: str, area: str | None) -> list[Target]:
     targets: list[Target] = []
     if zone:
         for _, street in streets:
-            name = re.sub(r"^ул\.\s*", "улица ", street, flags=re.I).rstrip(".…")
+            name = STREET_GROUP.sub("улица ", street).rstrip(".…")
             targets.append(Target(name, "street", locality, region=region))
     elif streets and not re.search(r"границ|пересеч|угол|перекр[её]ст", text, re.I):
         idx, street = streets[0]
@@ -130,7 +135,7 @@ def _targets(raw: str, area: str | None) -> list[Target]:
         if number:
             street = street[:number.start()]
             candidates.insert(0, number[1])
-        street = re.sub(r"^ул\.\s*", "улица ", street, flags=re.I).rstrip(".…")
+        street = STREET_GROUP.sub("улица ", street).rstrip(".…")
         if len(streets) == 1 and len(candidates) == 1 and len(villages) <= 1 and not introductions:
             targets.append(Target(street, "house", locality, candidates[0], region))
         if street:
@@ -159,6 +164,71 @@ def _targets(raw: str, area: str | None) -> list[Target]:
     elif len(parts) == 1 and not streets and not re.search(r"не указан|границ|пересеч|\bрайон\b", text, re.I):
         targets.append(Target(parts[0], "area"))
     return targets
+
+
+def _target_groups(raw: str, area: str | None) -> list[list[Target]]:
+    """Один список кандидатов на каждую явно названную улицу/адрес."""
+    text = re.sub(r'[«»“”"]', "", raw.strip())
+    # Границы зоны не означают отключение на каждой улице целиком.
+    if ZONE_PREFIX.match(text):
+        return [_targets(raw, area)]
+    text, introduced = INTRO.subn("", text)
+    text, _, detail = text.partition("(")
+    if introduced:
+        text = re.split(r"\s+[-–—]\s+|[–—]", text, maxsplit=1)[0]
+    parts = [part.strip() for part in re.split(r"[,;]", text) if part.strip()]
+    villages = [part for part in parts if VILLAGE.match(part) and not STREET.search(part)]
+    neighborhoods = [part for part in parts if NEIGHBORHOOD.match(part) and not STREET.search(part)]
+    if len(neighborhoods) == 1 and STREET_LIST.match(detail.lstrip()) and ")" in detail:
+        detail = detail.partition(")")[0]
+        parts.extend(part.strip() for part in re.split(r"[,;]", detail) if part.strip())
+        introduced = 1
+    if len(villages) > 1 or len(neighborhoods) > 1:
+        return [_targets(raw, area)]
+    explicit = [part for part in parts if STREET.match(part)]
+    is_list = bool(introduced or LIST_PREFIX.search(text))
+    if not is_list and len(explicit) < 2 and sum(bool(HOUSE.fullmatch(part)) for part in parts) < 2:
+        return [_targets(raw, area)]
+    locality = f"село {VILLAGE.sub('', villages[0])}" if villages else "Бишкек"
+    region = "Чуйская область" if villages else ""
+    neighborhood = neighborhoods[0] if neighborhoods else ""
+    groups = []
+    seen = set()
+    in_list = bool(introduced)
+    for index, part in enumerate(parts):
+        if part in villages or part in neighborhoods or re.fullmatch(r"(?:г\.\s*)?Бишкек", part, re.I):
+            continue
+        if STREET.match(part):
+            street = STREET_GROUP.sub("улица ", part).rstrip(".…")
+            in_list = True
+        elif (is_list and in_list and not HOUSE.fullmatch(part) and not NOT_STREET.match(part)
+              and not re.fullmatch(r"\d+\s*[-–]\s*\d+", part)):
+            # «отрезки ул. А, Б, В»: префикс улицы действует на весь список.
+            if not re.search(r"\b(?:район|перекр[её]сток|границы|пересечение|участок)\b", part, re.I):
+                street = f"улица {part}".rstrip(".…")
+            else:
+                continue
+        else:
+            continue
+        street_target = Target(street, "street", locality, region=region, neighborhood=neighborhood)
+        houses = []
+        if not introduced:
+            for following in parts[index + 1:]:
+                match = HOUSE.fullmatch(following)
+                if not match:
+                    break
+                houses.append(match.group(1))
+        candidates = [[Target(street, "house", locality, house, region, neighborhood), street_target]
+                      for house in houses] or [[street_target]]
+        for group in candidates:
+            key = group[0].query().casefold()
+            if key not in seen:
+                groups.append(group)
+                seen.add(key)
+    # Один явно названный адрес проходит прежнюю логику точности дома.
+    if len(groups) < 2:
+        return [_targets(raw, area)]
+    return groups
 
 
 def _matches(target: Target, metadata: dict) -> bool:
@@ -253,11 +323,48 @@ class Geocoder:
                 ~GeocodeCache.query.startswith(CACHE_PREFIX),
             ))
             self.cache_prepared = True
-        for target in _targets(raw or outage.area_raw, outage.area):
-            point = self._find(db, target)
-            if not point and target.precision == "area":
-                point = areas.VERIFIED_CENTERS.get(areas.find(target.name))
-            if point:
-                outage.lat, outage.lon = point
-                outage.precision = target.precision
-                return
+        address = raw or outage.geocode_address or outage.area_raw
+        groups = [group for group in _target_groups(address, outage.area) if group]
+        previous = {point.get("target"): point for point in (outage.map_points or [])}
+        points = []
+        pending = False
+        for group in groups:
+            key = group[0].query().casefold()
+            best = previous.get(key)
+            for target in group:
+                point = self._find(db, target)
+                if not point and target.precision == "area":
+                    point = areas.VERIFIED_CENTERS.get(areas.find(target.name))
+                if point:
+                    if best is None or PRECISION_RANK[target.precision] >= PRECISION_RANK[best["precision"]]:
+                        name = ", ".join(part for part in (target.name, target.house) if part)
+                        best = {"target": key, "name": name, "lat": point[0], "lon": point[1],
+                                "precision": target.precision}
+                    break
+            if best:
+                points.append(best)
+                if best["precision"] != group[0].precision:
+                    pending = True
+            else:
+                pending = True
+        if not points and len(groups) > 1:
+            # Если неизвестны все перечисленные улицы, разрешён только явно названный район/село.
+            for target in _targets(address, outage.area):
+                if target.precision != "area":
+                    continue
+                point = self._find(db, target) or areas.VERIFIED_CENTERS.get(areas.find(target.name))
+                if point:
+                    points.append({"target": target.query().casefold(), "name": target.name,
+                                   "lat": point[0], "lon": point[1], "precision": "area"})
+                    break
+        if points:
+            # Сохраняем прежние поля API для старого фронтенда и бота.
+            outage.map_points = points
+            first = points[0]
+            outage.lat, outage.lon, outage.precision = first["lat"], first["lon"], first["precision"]
+        elif outage.map_points is None:
+            outage.map_points = []
+        # Не стираем ранее подтверждённые координаты из-за временного сбоя.
+        outage.geocode_address = address
+        outage.geocode_pending = pending or not groups
+        outage.geocode_checked_at = datetime.now(timezone.utc)

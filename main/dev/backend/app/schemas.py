@@ -10,6 +10,13 @@ Status = Literal["planned", "active", "finished"]
 Precision = Literal["house", "street", "area"]
 
 
+class MapPoint(BaseModel):
+    name: str
+    lat: float
+    lon: float
+    precision: Precision
+
+
 class OutageOut(BaseModel):
     id: int
     utility: Utility
@@ -20,6 +27,7 @@ class OutageOut(BaseModel):
     lat: float | None = None
     lon: float | None = None
     precision: Precision | None = None
+    map_points: list[MapPoint] = Field(default_factory=list)
     starts_at: datetime
     ends_at: datetime | None
     date_only: bool = False
