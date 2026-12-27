@@ -10,6 +10,8 @@ from .tls import https_context
 
 INDEX = "https://bipes.nesk.kg/ru/abonentam/perechen-uchastkov-rabot/"
 BISHKEK = timezone(timedelta(hours=6))
+DATE_PATTERN = r"\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})"
+DATE_LABEL = re.compile(rf"(?:на\s+)?({DATE_PATTERN})\s*\.?\s*(?:г\.?)?", re.I)
 
 
 class SchedulePage(HTMLParser):
@@ -20,6 +22,7 @@ class SchedulePage(HTMLParser):
         self.links: list[str] = []
         self.headings: list[str] = []
         self.tables = []
+        self.table_headings: list[list[str]] = []
         self.field = ""
         self.parts = []
 
@@ -32,9 +35,10 @@ class SchedulePage(HTMLParser):
                 self.links.append(link.split("#")[0])
         elif tag == "table":
             self.tables.append([])
+            self.table_headings.append(self.headings.copy())
         elif tag == "tr" and self.tables:
             self.tables[-1].append([])
-        elif tag in ("td", "th", "h1", "h2", "h3"):
+        elif tag in ("td", "th", "h1", "h2", "h3") and not self.field:
             self.field = tag
             self.parts = []
             self.height = int(attributes.get("rowspan") or 1)
@@ -79,21 +83,55 @@ def expand_rows(rows: list) -> list[list[str]]:
     return [[row.get(i, "") for i in range(5)] for row in grid]
 
 
+def _parse_day(value: str) -> datetime:
+    fmt = "%d.%m.%Y" if len(value.rsplit(".", 1)[1]) == 4 else "%d.%m.%y"
+    return datetime.strptime(value, fmt).replace(tzinfo=BISHKEK)
+
+
+def _heading_day(headings: list[str]) -> datetime | None:
+    for heading in reversed(headings):
+        dates = re.findall(rf"(?<!\d){DATE_PATTERN}(?!\d)", heading)
+        if not dates:
+            continue
+        # A range such as 27-28.12.2026 is not a date for every row.
+        if len(set(dates)) > 1 or re.search(rf"\b\d{{1,2}}\s*(?:[-–—,]|и)\s*{DATE_PATTERN}", heading, re.I):
+            return None
+        return _parse_day(dates[0])
+    return None
+
+
+def _section_day(row: list) -> datetime | None:
+    # Read the original cells before colspan/rowspan repeats the date as a time.
+    labels = [value for value, _, _ in row if value]
+    if not labels:
+        return None
+    matches = [DATE_LABEL.fullmatch(label) for label in labels]
+    if not all(matches):
+        return None
+    days = {_parse_day(match[1]) for match in matches if match}
+    if len(days) == 1:
+        return days.pop()
+    raise ValueError("В строке графика указаны разные даты")
+
+
 def parse_nesk_schedule(html: str) -> list[dict]:
     page = SchedulePage()
     page.feed(html)
-    date = re.search(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b", " ".join(page.headings))
-    if not date:
-        raise ValueError("В заголовке графика нет даты")
-    day = datetime.strptime(date.group(), "%d.%m.%Y").replace(tzinfo=BISHKEK)
     events = []
-    for table in page.tables:
+    for table, headings in zip(page.tables, page.table_headings):
         rows = expand_rows(table)
         if not any("участок" in row[1].lower() for row in rows[:3]):
             continue
-        for district, location, start, end, reason in rows:
+        day = _heading_day(headings)
+        for raw_row, (district, location, start, end, reason) in zip(table, rows):
+            section_day = _section_day(raw_row)
+            if section_day is not None:
+                day = section_day
+                continue
             if start.lower() in ("время", "с", "c") or not any((location, start, end, reason)):
                 continue
+            if day is None:
+                raise ValueError(f"Не определена дата для участка {location}")
             clocks = []
             for value in (start, end):
                 match = re.fullmatch(r"(\d{1,2})\s*[:.]\s*(\d{2})", value)
